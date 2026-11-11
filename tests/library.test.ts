@@ -9,10 +9,12 @@ import {
   META_FILE,
   movePrompt,
   renameProject,
+  restoreProject,
   restorePrompt,
   savePrompt,
   scanLibrary,
   setUsed,
+  trashProject,
   trashPrompt,
 } from "../src/lib/library";
 import { INBOX } from "../src/lib/types";
@@ -124,6 +126,39 @@ describe("library on disk", () => {
     const lib = await scanLibrary(fs, ROOT);
     expect(lib.projects).toEqual([INBOX, "Vitrine"]);
     expect(lib.prompts[0].project).toBe("Vitrine");
+  });
+
+  it("deletes a project by moving its folder to _trash, and can undo", async () => {
+    let p = await createPrompt(fs, ROOT, "Site web", "Un prompt", { created: at, named: true });
+    p = await setUsed(fs, ROOT, p, "2026-11-12T08:00:00.000Z");
+    await expect(trashProject(fs, ROOT, INBOX)).rejects.toThrow(/Inbox/);
+
+    const trashed = await trashProject(fs, ROOT, "Site web");
+    expect(trashed).toEqual({ project: "Site web", trashPath: "_trash/Site web" });
+    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [] });
+    expect(await fs.readTextFile(`${ROOT}/_trash/Site web/${p.fileName}`)).toBe("Un prompt");
+
+    expect(await restoreProject(fs, ROOT, trashed)).toBe("Site web");
+    const lib = await scanLibrary(fs, ROOT);
+    expect(lib.projects).toEqual([INBOX, "Site web"]);
+    expect(lib.prompts).toHaveLength(1);
+    expect(lib.prompts[0]).toMatchObject({ id: p.id, body: "Un prompt", created: at.toISOString(), usedAt: p.usedAt });
+  });
+
+  it("keeps a deleted project apart from what _trash already holds, and from a project that took its name", async () => {
+    const kept = await createPrompt(fs, ROOT, "Site web", "Un prompt", { created: at, named: true });
+    const deleted = await createPrompt(fs, ROOT, "Site web", "Supprimé avant le projet", { created: at, named: true });
+    await trashPrompt(fs, ROOT, deleted); // leaves _trash/Site web behind
+
+    const trashed = await trashProject(fs, ROOT, "Site web");
+    expect(trashed.trashPath).toBe("_trash/Site web (2)");
+    expect((await fs.readDir(`${ROOT}/_trash/Site web`)).map((e) => e.name)).toEqual([deleted.fileName]);
+
+    await createProject(fs, ROOT, "Site web");
+    expect(await restoreProject(fs, ROOT, trashed)).toBe("Site web (2)");
+    const lib = await scanLibrary(fs, ROOT);
+    expect(lib.projects).toEqual([INBOX, "Site web", "Site web (2)"]);
+    expect(lib.prompts.map((x) => x.id)).toEqual([`Site web (2)/${kept.fileName}`]);
   });
 
   it("imports groups, newest last, marked as used when asked", async () => {

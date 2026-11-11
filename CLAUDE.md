@@ -45,7 +45,7 @@ Layers, bottom to top:
 - `created` is the moment a prompt was first written and never changes afterwards; the activity figures are built on it. An import cannot know it, so it stores the import date with `imported: true`, and `activity.ts` leaves those prompts out. When the sidecar has no entry, the scan reads the date from the timestamp in the file name before falling back to the file's own dates.
 - Any operation that creates, renames, moves or removes a prompt file must also update the sidecar(s) through `updateMeta`, a per-folder read-modify-write queue.
 - Names starting with `.` or `_` are invisible to the scan (`_trash/`, `_promptolog.json`, `.git`). Only `.txt` and `.md` files are prompts.
-- The app never erases a prompt that has text. "Delete" is `trashPrompt`, a move to `_trash/<project>/`; `fs.remove` is called only by `discardIfEmpty`.
+- The app never erases a prompt that has text. "Delete" is `trashPrompt`, a move to `_trash/<project>/`; `fs.remove` is called only by `discardIfEmpty`. Deleting a project is `trashProject`: one rename of its folder, sidecar included, into `_trash/`, so that `restoreProject` (or moving the folder back by hand) brings everything back.
 - File-name lifecycle: a prompt is created with a timestamp-only "provisional" name (`2026-11-11 1524.txt`, see `isProvisionalName`), renamed once after its first line by `finalizeName` when the user leaves it, and never renamed again. Imports and scratchpad captures pass `named: true` to skip the provisional stage.
 - Name comparisons (duplicate projects, `uniqueName`) go through `fold()`, which lower-cases and strips accents, so they hold on case-insensitive file systems.
 

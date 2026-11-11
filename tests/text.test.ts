@@ -88,5 +88,7 @@ describe("text helpers", () => {
     expect(uniqueName("a.txt", ["b.txt"])).toBe("a.txt");
     expect(uniqueName("a.txt", ["A.txt", "a (2).txt"])).toBe("a (3).txt");
     expect(uniqueName("Projet", ["projet"])).toBe("Projet (2)");
+    expect(uniqueName("site.com", ["site.com"])).toBe("site (2).com");
+    expect(uniqueName("site.com", ["site.com"], true)).toBe("site.com (2)");
   });
 });

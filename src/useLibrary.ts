@@ -10,10 +10,12 @@ import {
   importPrompts,
   movePrompt,
   renameProject,
+  restoreProject,
   restorePrompt,
   savePrompt,
   scanLibrary,
   setUsed,
+  trashProject,
   trashPrompt,
   type ImportGroup,
 } from "./lib/library";
@@ -326,6 +328,35 @@ export function useLibrary() {
     [commit, flush],
   );
 
+  /** Move a project and its prompts to the trash folder; the toast offers to bring them back. */
+  const removeProject = useCallback(
+    (project: string) => {
+      void flush();
+      return enqueue(async (fs, root) => {
+        const trashed = await trashProject(fs, root, project);
+        const gone = libRef.current.prompts.filter((p) => p.project === project);
+        commit((l) => ({
+          projects: l.projects.filter((p) => p !== project),
+          prompts: l.prompts.filter((p) => p.project !== project),
+        }));
+        if (gone.some((p) => p.uid === selectedRef.current)) {
+          selectedRef.current = null;
+          setSelectedUid(null);
+        }
+        notify(`Project “${project}” deleted.`, () => {
+          void enqueue(async (fs2, root2) => {
+            const name = await restoreProject(fs2, root2, trashed);
+            commit((l) => ({
+              projects: [...l.projects, name].sort(byProject),
+              prompts: [...gone.map((p) => ({ ...p, project: name, id: `${name}/${p.fileName}` })), ...l.prompts],
+            }));
+          });
+        });
+      });
+    },
+    [commit, enqueue, flush, notify],
+  );
+
   const importGroups = useCallback(
     async (groups: ImportGroup[], markAsUsed: boolean) => {
       const created = await enqueue((fs, root) => importPrompts(fs, root, groups, { markUsed: markAsUsed }));
@@ -382,6 +413,7 @@ export function useLibrary() {
     remove,
     addProject,
     renameProject: renameProjectTo,
+    removeProject,
     importGroups,
     changeRoot,
     flush,

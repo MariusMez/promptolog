@@ -107,11 +107,14 @@ export function cleanProjectName(name: string): string {
     .slice(0, 80);
 }
 
-/** Return `name`, or `name (2)`, `name (3)`… – whichever is not in `taken`. */
-export function uniqueName(name: string, taken: Iterable<string>): string {
+/**
+ * Return `name`, or `name (2)`, `name (3)`… – whichever is not in `taken`.
+ * The number goes before the extension, unless `isFolder`: the dot of a folder named "site.com" starts none.
+ */
+export function uniqueName(name: string, taken: Iterable<string>, isFolder = false): string {
   const used = new Set([...taken].map((t) => fold(t.normalize("NFC"))));
   if (!used.has(fold(name))) return name;
-  const dot = name.lastIndexOf(".");
+  const dot = isFolder ? -1 : name.lastIndexOf(".");
   const base = dot > 0 ? name.slice(0, dot) : name;
   const ext = dot > 0 ? name.slice(dot) : "";
   for (let i = 2; ; i++) {

@@ -168,6 +168,18 @@ mark {
   filter: brightness(1.1);
 }
 
+.btn.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--sheet);
+  font-weight: 650;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(1.1);
+}
+
 .link {
   border: 0;
   padding: 0;
@@ -1155,6 +1167,50 @@ details[open] > summary.session::after {
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+}
+
+/* ---------- confirmation ---------- */
+
+.confirm {
+  width: min(420px, calc(100% - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 18px 60px rgb(10 20 40 / 0.35);
+}
+
+.confirm::backdrop {
+  background: rgb(10 18 30 / 0.45);
+}
+
+.confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+}
+
+.confirm h2 {
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.confirm-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* ---------- import dialog ---------- */

@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Activity } from "./components/Activity";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { EditorPane } from "./components/EditorPane";
 import { ImportDialog } from "./components/ImportDialog";
 import { PromptList } from "./components/PromptList";
@@ -19,6 +20,8 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false);
   // The activity page takes the place of the editor while no prompt is open.
   const [activityOpen, setActivityOpen] = useState(false);
+  // The project whose deletion waits for a yes.
+  const [deleting, setDeleting] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scratchRef = useRef<HTMLTextAreaElement>(null);
 
@@ -35,6 +38,7 @@ export default function App() {
   }, [lib.prompts, query, searching, currentView.kind, currentView.kind === "project" ? currentView.name : ""]);
 
   const selected = lib.prompts.find((p) => p.uid === api.selectedUid) ?? null;
+  const deletingCount = deleting ? lib.prompts.filter((p) => p.project === deleting).length : 0;
   useEffect(() => {
     if (api.selectedUid) setActivityOpen(false);
   }, [api.selectedUid]);
@@ -189,6 +193,11 @@ export default function App() {
           const name = await api.renameProject(from, to);
           setView({ kind: "project", name });
         }}
+        onDeleteProject={(name) => {
+          // An empty project needs no question: there is nothing in it, and the toast offers to undo.
+          if (lib.prompts.some((p) => p.project === name)) setDeleting(name);
+          else void api.removeProject(name);
+        }}
       />
 
       <main className="main">
@@ -260,6 +269,26 @@ export default function App() {
             </button>
           )}
         </div>
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete “${deleting}”?`}
+          confirmLabel="Delete project"
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => {
+            setDeleting(null);
+            void api.removeProject(deleting);
+          }}
+        >
+          <p>
+            {deletingCount === 1 ? "Its prompt is" : `Its ${deletingCount} prompts are`} removed from Promptolog with it.
+          </p>
+          <p>
+            Nothing is erased: the project folder is moved to <span className="path">_trash</span> in your library
+            folder, and moving it back restores the project.
+          </p>
+        </ConfirmDialog>
       )}
 
       {importOpen && (

@@ -18,6 +18,7 @@ interface Props {
   onCopy: (uid: string) => void;
   onNew: () => void;
   onRenameProject: (from: string, to: string) => Promise<void>;
+  onDeleteProject: (name: string) => void;
   scratchRef: RefObject<HTMLTextAreaElement | null>;
   onCapture: (text: string) => Promise<boolean>;
 }
@@ -176,7 +177,8 @@ export function PromptList(props: Props) {
   };
 
   const heading = view.kind === "all" ? "All prompts" : view.name;
-  const canRename = !searching && view.kind === "project" && view.name !== INBOX;
+  // The Inbox is always there: it can be neither renamed nor deleted.
+  const ownProject = !searching && view.kind === "project" && view.name !== INBOX ? view.name : null;
 
   return (
     <section className="list-pane" aria-label="Prompts">
@@ -215,16 +217,21 @@ export function PromptList(props: Props) {
         ) : (
           <>
             <h1>{searching ? `${prompts.length} found` : heading}</h1>
-            {canRename && (
-              <button
-                className="link"
-                onClick={() => {
-                  setName(view.kind === "project" ? view.name : "");
-                  setRenaming(true);
-                }}
-              >
-                Rename
-              </button>
+            {ownProject && (
+              <>
+                <button
+                  className="link"
+                  onClick={() => {
+                    setName(ownProject);
+                    setRenaming(true);
+                  }}
+                >
+                  Rename
+                </button>
+                <button className="link" title="Delete this project" onClick={() => props.onDeleteProject(ownProject)}>
+                  Delete
+                </button>
+              </>
             )}
           </>
         )}

@@ -6,7 +6,7 @@
  *     <Project name>/             one folder per project
  *       2026-11-11 1524 first words of the prompt.txt
  *       _promptolog.json          created / used dates and the "imported" mark, keyed by file name
- *     _trash/                     deleted prompts, kept until you empty it
+ *     _trash/                     deleted prompts and projects, kept until you empty it
  *
  * A prompt file contains the prompt text and nothing else.
  * Every function here is stateless: it takes the file-system adapter and the root path.
@@ -322,6 +322,38 @@ export async function renameProject(fs: FsAdapter, root: string, from: string, t
   if (clash) throw new Error(`A project named “${clash}” already exists.`);
   await fs.rename(joinPath(root, from), joinPath(root, clean));
   return clean;
+}
+
+export interface TrashedProject {
+  /** The name the project had. */
+  project: string;
+  /** Where its folder went, relative to the root. */
+  trashPath: string;
+}
+
+/**
+ * Delete a project = move its folder to `_trash/`, with every file in it and its sidecar.
+ * Nothing is erased, and moving the folder back brings the project back as it was.
+ */
+export async function trashProject(fs: FsAdapter, root: string, project: string): Promise<TrashedProject> {
+  if (project === INBOX) throw new Error("The Inbox cannot be deleted.");
+  const trash = joinPath(root, TRASH_DIR);
+  await fs.mkdir(trash);
+  // Prompts deleted one by one from this project already have a folder of its name there.
+  const name = uniqueName(
+    project,
+    (await fs.readDir(trash)).map((e) => e.name),
+    true,
+  );
+  await fs.rename(joinPath(root, project), joinPath(trash, name));
+  return { project, trashPath: joinPath(TRASH_DIR, name) };
+}
+
+/** Undo `trashProject`. Returns the project's name: a new one if another project took the old one meanwhile. */
+export async function restoreProject(fs: FsAdapter, root: string, trashed: TrashedProject): Promise<string> {
+  const name = uniqueName(trashed.project, await projectNames(fs, root), true);
+  await fs.rename(joinPath(root, trashed.trashPath), joinPath(root, name));
+  return name;
 }
 
 /* ---------- import ---------- */
