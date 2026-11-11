@@ -199,6 +199,7 @@ select,
 input[type="search"],
 .new-project input,
 .rename input,
+.setting-row input,
 .group-name {
   height: 28px;
   border: 1px solid var(--line);
@@ -333,37 +334,6 @@ input[type="search"],
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-.foot-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 26px;
-  padding: 0 10px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.foot-label {
-  flex: none;
-  width: 44px;
-  color: var(--faint);
-}
-
-.foot-value {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.foot-select {
-  flex: 1;
-  min-width: 0;
-  height: 24px;
-  font-size: 12.5px;
 }
 
 /* ---------- prompt list ---------- */
@@ -1169,10 +1139,9 @@ details[open] > summary.session::after {
   cursor: pointer;
 }
 
-/* ---------- confirmation ---------- */
+/* ---------- modal windows: confirmation, settings ---------- */
 
-.confirm {
-  width: min(420px, calc(100% - 32px));
+.modal {
   margin: auto;
   padding: 0;
   border: 1px solid var(--line);
@@ -1182,21 +1151,25 @@ details[open] > summary.session::after {
   box-shadow: 0 18px 60px rgb(10 20 40 / 0.35);
 }
 
-.confirm::backdrop {
+.modal::backdrop {
   background: rgb(10 18 30 / 0.45);
 }
 
-.confirm-box {
+.modal-box {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 18px;
 }
 
-.confirm h2 {
+.modal h2 {
   font-size: 15px;
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.confirm {
+  width: min(420px, calc(100% - 32px));
 }
 
 .confirm-text {
@@ -1211,6 +1184,54 @@ details[open] > summary.session::after {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
+}
+
+.settings {
+  width: min(520px, calc(100% - 32px));
+}
+
+.settings .modal-box {
+  gap: 20px;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.setting h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.setting-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.setting-row input {
+  width: 68px;
+}
+
+.setting-note {
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 /* ---------- import dialog ---------- */

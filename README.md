@@ -32,13 +32,14 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Search.** `⌘K` (or `⌘⇧F`) searches every project at once, ignoring case and accents.
 - **Already written?** While you write, the footer points to earlier prompts that share most of their vocabulary.
-- **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart. It covers what the list shows, everything or one project. Imported prompts are not counted, since nobody knows when they were written.
+- **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Imported prompts are not counted, since nobody knows when they were written.
 - **Import.** Paste the content of one or several editor tabs. It is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing.
+- **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS: the prompts folder, the pause that ends a work session, the Ollama model.
 - **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and the editor offers "Improve with Ollama". Nothing is sent outside the machine.
 
 ## Where the data lives
 
-By default `~/Promptolog` (change it from the sidebar). The folder must be inside your home folder.
+By default `~/Promptolog` (change it in Settings). The folder must be inside your home folder.
 
 ```
 ~/Promptolog/
@@ -69,11 +70,12 @@ src/
     grouping.ts    offline project suggestions for the import (TF-IDF + clustering)
     activity.ts    writing activity: prompts per day, hour and weekday, work sessions
     ollama.ts      optional local Ollama client: list models, improve, group
-    platform.ts    everything Tauri-specific (clipboard, folder picker, hotkey, HTTP)
+    platform.ts    everything Tauri-specific (clipboard, folder picker, hotkey, menus, HTTP)
     fs/            file-system adapters: Tauri plugin, and in-memory for tests and browser preview
   useLibrary.ts    React state + actions, with a queue so disk operations never overlap
   useOllama.ts     detects Ollama and remembers the chosen model
-  components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, Activity, ImportDialog, ConfirmDialog
+  components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, Activity, ImportDialog,
+                   and the modal windows built on Modal: SettingsDialog, ConfirmDialog
 src-tauri/
   src/lib.rs               registers the plugins; no other Rust code
   capabilities/*.json      what the window is allowed to do (files under $HOME, clipboard write,
@@ -86,7 +88,7 @@ Things you may want to change:
 
 - Global hotkey: `QUICK_CAPTURE_SHORTCUT` in `src/lib/platform.ts`.
 - Grouping sensitivity: `DEFAULT_THRESHOLD` in `src/lib/grouping.ts`.
-- How long a pause ends a work session: `SESSION_GAP_MINUTES` in `src/lib/activity.ts`.
+- The default pause that ends a work session (the user changes it in Settings): `SESSION_GAP_MINUTES` in `src/lib/activity.ts`.
 - Ollama prompts: `IMPROVE_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
 
 ## Known limits of this first version

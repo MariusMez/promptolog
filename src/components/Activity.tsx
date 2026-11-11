@@ -7,7 +7,6 @@ import {
   countByWeekday,
   dayKey,
   heatLevel,
-  SESSION_GAP_MINUTES,
   sessionsOf,
   spanLabel,
   writtenPrompts,
@@ -20,6 +19,8 @@ interface Props {
   prompts: Prompt[];
   /** The activity shown is that of the prompts the list shows: everything, or one project. */
   view: View;
+  /** Minutes without a new prompt that end a work session (a setting). */
+  sessionGap: number;
   onOpen: (uid: string) => void;
 }
 
@@ -138,7 +139,7 @@ function SessionRow({ session, showProjects, onOpen }: { session: Session; showP
  * When the prompts were written: a calendar of the last weeks, the hours and weekdays
  * they were started on, and the work sessions they form. Imported prompts are not counted.
  */
-export function Activity({ prompts, view, onOpen }: Props) {
+export function Activity({ prompts, view, sessionGap, onOpen }: Props) {
   const scope = view.kind === "all" ? null : view.name;
   const root = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
@@ -161,7 +162,7 @@ export function Activity({ prompts, view, onOpen }: Props) {
   const stats = useMemo(() => {
     const scoped = scope === null ? prompts : prompts.filter((p) => p.project === scope);
     const written = writtenPrompts(scoped);
-    const sessions = sessionsOf(written);
+    const sessions = sessionsOf(written, sessionGap);
     return {
       written,
       sessions,
@@ -171,7 +172,7 @@ export function Activity({ prompts, view, onOpen }: Props) {
       weekdays: countByWeekday(written),
       longest: sessions.reduce<Session | null>((best, s) => (best && best.end - best.start >= s.end - s.start ? best : s), null),
     };
-  }, [prompts, scope]);
+  }, [prompts, scope, sessionGap]);
   const { written, sessions, perDay, longest } = stats;
 
   const showTip: ShowTip = (target, value = "", label = "") => {
@@ -331,7 +332,7 @@ export function Activity({ prompts, view, onOpen }: Props) {
               )}
             </header>
             <p className="chart-note">
-              A session is a run of prompts started less than {SESSION_GAP_MINUTES} minutes apart, measured from its first prompt to
+              A session is a run of prompts started less than {sessionGap} minutes apart, measured from its first prompt to
               its last.
             </p>
             {days.length === 0 && <p className="chart-note">No prompt was written that day.</p>}

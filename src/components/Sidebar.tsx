@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { inTauri } from "../lib/platform";
+import { MOD } from "../lib/platform";
 import { INBOX, type Library, type View } from "../lib/types";
-import type { OllamaApi } from "../useOllama";
 
 interface Props {
   lib: Library;
@@ -12,14 +11,12 @@ interface Props {
   /** True while the activity page is shown in place of the editor. */
   activity: boolean;
   onActivity: () => void;
-  root: string;
-  onChangeRoot: () => void;
   onImport: () => void;
-  ollama: OllamaApi;
+  onSettings: () => void;
 }
 
 export function Sidebar(props: Props) {
-  const { lib, view, searching, onView, onAddProject, root, onChangeRoot, onImport, ollama } = props;
+  const { lib, view, searching, onView, onAddProject, onImport } = props;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
@@ -96,39 +93,9 @@ export function Sidebar(props: Props) {
         <button className="nav-item quiet" onClick={onImport}>
           Import prompts
         </button>
-        <div className="foot-row" title={root}>
-          <span className="foot-label">Folder</span>
-          <span className="foot-value path">{root.replace(/^\/(Users|home)\/[^/]+/, "~")}</span>
-          {inTauri && (
-            <button className="link" onClick={onChangeRoot}>
-              Change
-            </button>
-          )}
-        </div>
-        <div className="foot-row">
-          <span className="foot-label">Ollama</span>
-          {ollama.models === null ? (
-            <>
-              <span className="foot-value">not running</span>
-              <button className="link" onClick={() => void ollama.refresh(true)}>
-                Retry
-              </button>
-            </>
-          ) : ollama.models.length === 0 ? (
-            <span className="foot-value">no model installed</span>
-          ) : (
-            <select
-              className="foot-select"
-              aria-label="Ollama model"
-              value={ollama.model}
-              onChange={(e) => ollama.setModel(e.target.value)}
-            >
-              {ollama.models.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          )}
-        </div>
+        <button className="nav-item quiet" title={`Settings (${MOD},)`} onClick={props.onSettings}>
+          Settings
+        </button>
       </div>
     </nav>
   );

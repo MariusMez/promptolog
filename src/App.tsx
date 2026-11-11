@@ -4,8 +4,21 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { EditorPane } from "./components/EditorPane";
 import { ImportDialog } from "./components/ImportDialog";
 import { PromptList } from "./components/PromptList";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
-import { beforeWindowCloses, bringToFront, chooseFolder, copyText, inTauri, MOD, onQuickCapture, QUICK_CAPTURE_SHORTCUT } from "./lib/platform";
+import {
+  beforeWindowCloses,
+  bringToFront,
+  chooseFolder,
+  copyText,
+  getSessionGap,
+  inTauri,
+  MOD,
+  onQuickCapture,
+  onSettingsMenu,
+  QUICK_CAPTURE_SHORTCUT,
+  saveSessionGap,
+} from "./lib/platform";
 import { findSimilar, queryTerms, searchPrompts } from "./lib/search";
 import { INBOX, type View } from "./lib/types";
 import { useLibrary } from "./useLibrary";
@@ -22,6 +35,8 @@ export default function App() {
   const [activityOpen, setActivityOpen] = useState(false);
   // The project whose deletion waits for a yes.
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sessionGap, setSessionGap] = useState(getSessionGap);
   const searchRef = useRef<HTMLInputElement>(null);
   const scratchRef = useRef<HTMLTextAreaElement>(null);
 
@@ -62,6 +77,11 @@ export default function App() {
   const latest = useRef({ newPrompt, api });
   latest.current = { newPrompt, api };
 
+  // No window over the "loading" and "cannot use this folder" pages.
+  const openSettings = useCallback(() => {
+    if (latest.current.api.phase === "ready") setSettingsOpen(true);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -80,11 +100,17 @@ export default function App() {
         e.preventDefault();
         const uid = latest.current.api.selectedUid;
         if (uid) void latest.current.api.copy(uid);
+      } else if (key === "," && !e.shiftKey) {
+        e.preventDefault();
+        openSettings();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [openSettings]);
+
+  // "Settings…" in the application menu (macOS).
+  useEffect(() => onSettingsMenu(openSettings), [openSettings]);
 
   // Quick capture from any application, and saving before the window closes.
   useEffect(() => {
@@ -167,13 +193,11 @@ export default function App() {
           api.select(null);
           setActivityOpen(!activityOpen || !!selected);
         }}
-        root={api.root}
-        onChangeRoot={pickFolder}
         onImport={() => {
           dismissToast();
           setImportOpen(true);
         }}
-        ollama={ollama}
+        onSettings={openSettings}
       />
 
       <PromptList
@@ -220,6 +244,7 @@ export default function App() {
           <Activity
             prompts={lib.prompts}
             view={currentView}
+            sessionGap={sessionGap}
             onOpen={(uid) => {
               setQuery("");
               api.select(uid);
@@ -289,6 +314,20 @@ export default function App() {
             folder, and moving it back restores the project.
           </p>
         </ConfirmDialog>
+      )}
+
+      {settingsOpen && (
+        <SettingsDialog
+          root={api.root}
+          onChangeRoot={pickFolder}
+          sessionGap={sessionGap}
+          onSessionGap={(minutes) => {
+            setSessionGap(minutes);
+            saveSessionGap(minutes);
+          }}
+          ollama={ollama}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
 
       {importOpen && (
