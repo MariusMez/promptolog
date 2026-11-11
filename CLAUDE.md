@@ -1,0 +1,73 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Promptolog is a Tauri 2 desktop app (React 19, TypeScript, Vite) for writing, storing and finding prompts. Each prompt is a plain text file, in one folder per project, under `~/Promptolog`.
+
+`README.md` describes the user-facing behaviour, the on-disk layout, a per-file code map and the known limits. Read it before changing behaviour; this file covers what the README does not.
+
+## Commands
+
+```sh
+npm install
+npm run tauri dev        # the real app with hot reload (needs the Rust toolchain)
+npm run tauri build      # bundle into src-tauri/target/release/bundle
+npm run dev              # UI only at http://localhost:1420, in-memory demo library, no Rust needed
+npm run build            # tsc (type-check) + vite build
+npm test                 # all unit tests, once
+
+npx vitest run tests/library.test.ts     # one test file
+npx vitest run -t "moves a prompt"       # tests whose name matches
+npx vitest                               # watch mode
+```
+
+- There is no linter or formatter. `tsc` in strict mode with `noUnusedLocals` / `noUnusedParameters` is the only static check, so an unused import fails `npm run build`. The `eslint-disable-next-line react-hooks/exhaustive-deps` comments mark intent; ESLint is not installed.
+- `tsconfig.json` includes only `src/`, so `tests/` is executed by Vitest but never type-checked.
+- Vitest has no config of its own and runs in the Node environment (no DOM). Tests cover `src/lib/` only; the hooks and components have none, so check UI changes with `npm run dev`.
+
+## Architecture
+
+**All logic is in the TypeScript front end.** `src-tauri/src/lib.rs` only registers plugins (fs, dialog, clipboard, global-shortcut, http); there are no custom Tauri commands. A new native ability needs four coordinated edits: the crate in `src-tauri/Cargo.toml`, `.plugin(...)` in `lib.rs`, a permission in `src-tauri/capabilities/*.json`, and the npm package wrapped in `src/lib/platform.ts`.
+
+Layers, bottom to top:
+
+1. `src/lib/fs/`: `FsAdapter`, a small file-system interface with two implementations, `tauriFs` (real disk) and `createMemoryFs()` (tests and browser preview). A new method must be added to both, plus the matching `fs:allow-*` permission.
+2. `src/lib/library.ts`: stateless functions `(fs, root, …)` for every on-disk operation. Together with `text.ts`, `search.ts`, `keywords.ts`, `grouping.ts` and `ollama.ts`, it has no Tauri, DOM or React imports. Keep it that way: it is what lets the tests run in Node against the memory adapter.
+3. `src/lib/platform.ts`: the only module, with `fs/tauriFs.ts`, that imports `@tauri-apps/*`. Each function branches on `inTauri` and falls back to a web API or a no-op, which keeps `npm run dev` working in a plain browser. It also owns the localStorage-backed settings (library root, Ollama model, scratchpad draft).
+4. `src/useLibrary.ts`: the one stateful hook, holding the library and every action the UI can take on it. `src/useOllama.ts` detects the local server.
+5. `src/App.tsx` and `src/components/`: receive data and callbacks from the hooks. `App` owns the view, the search query and the global shortcuts.
+
+### On-disk invariants (`library.ts`)
+
+- A prompt file holds the prompt text and nothing else: never add front matter or metadata to it. Created and used dates live in a per-folder sidecar, `_promptolog.json`, keyed by NFC-normalised file name.
+- Any operation that creates, renames, moves or removes a prompt file must also update the sidecar(s) through `updateMeta`, a per-folder read-modify-write queue.
+- Names starting with `.` or `_` are invisible to the scan (`_trash/`, `_promptolog.json`, `.git`). Only `.txt` and `.md` files are prompts.
+- The app never erases a prompt that has text. "Delete" is `trashPrompt`, a move to `_trash/<project>/`; `fs.remove` is called only by `discardIfEmpty`.
+- File-name lifecycle: a prompt is created with a timestamp-only "provisional" name (`2026-11-11 1524.txt`, see `isProvisionalName`), renamed once after its first line by `finalizeName` when the user leaves it, and never renamed again. Imports and scratchpad captures pass `named: true` to skip the provisional stage.
+- Name comparisons (duplicate projects, `uniqueName`) go through `fold()`, which lower-cases and strips accents, so they hold on case-insensitive file systems.
+
+### Identity: `uid` and `id`
+
+`Prompt.id` is `project/fileName`, the address on disk, and changes on rename and move. `Prompt.uid` is assigned per session and survives both; selection, pending edits and React keys use `uid`. `scanLibrary` takes the previous prompts so a rescan keeps their uids, otherwise the open editor would reset.
+
+### The disk queue in `useLibrary`
+
+- Every disk operation goes through `enqueue`, one serial promise chain, so a save can never overtake a rename. New actions should use it rather than calling `library.ts` directly.
+- Queued work reads state at execution time through `libRef` / `find(uid)`, not from the closure. `commit` updates the ref and the React state together.
+- Typing updates state at once and records the text in `pending`. `flush` writes it 500 ms after the last keystroke, and also on window blur, before the window closes, and before a move, delete, project rename or rescan.
+- `settle(uid)` runs when the selection leaves a prompt: discard it if empty, otherwise finalize its name.
+- An error inside the queue becomes a toast and the call resolves to `undefined`; callers test for that instead of catching. Two exceptions: `addProject` and `renameProject` throw so the form can show the message, and the first load shows a full-page error.
+- There is no file watcher. The library is rescanned when the window regains focus (at most every 3 s), and text still in `pending` wins over what was read from disk.
+
+### Other cross-file facts
+
+- Ollama is reached through `httpFetch` (the Tauri HTTP plugin), injected into `ollama.ts` as a `FetchLike` so tests can pass a fake. The CSP in `tauri.conf.json` does not allow a direct `fetch` to it. The server URL is hard-coded in both `src/lib/ollama.ts` and `src-tauri/capabilities/default.json`.
+- File access is scoped to `$HOME/**` in `capabilities/default.json`, which is why the library folder must be inside the home folder.
+- Both import groupers, `suggestGroups` (offline TF-IDF and clustering) and `groupWithOllama`, return `SuggestedGroup[]` (indexes into the pasted texts), so `ImportDialog` treats them the same way.
+- `TextEditor` (CodeMirror 6) is mounted once per prompt through `key={prompt.uid}`. Changes that do not come from typing are dispatched with the `fromOutside` annotation so they are not reported back as edits.
+- Search is the hand-written substring matcher in `search.ts`. `minisearch` is listed in `package.json` but nothing imports it.
+- Stop words and stemming in `keywords.ts` cover French and English, and the test fixtures are French prompts. Keep both languages working when touching search, similarity or grouping.
+- Styling is one file, `src/styles.css`, built on the CSS variables at its top with a `prefers-color-scheme: dark` override. There is no CSS framework.
+- The version number is repeated in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
