@@ -3,9 +3,12 @@
  * In the Tauri app these call the native plugins; in a plain browser
  * (`npm run dev`) they fall back to web APIs and an in-memory demo library.
  */
+import { defaultWindowIcon } from "@tauri-apps/api/app";
 import { isTauri } from "@tauri-apps/api/core";
+import { Image } from "@tauri-apps/api/image";
 import { Menu, Submenu } from "@tauri-apps/api/menu";
 import { homeDir } from "@tauri-apps/api/path";
+import { TrayIcon } from "@tauri-apps/api/tray";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -93,7 +96,16 @@ export async function bringToFront(): Promise<void> {
 
 /** Register the global quick-capture shortcut. Returns a function that removes it. */
 export async function onQuickCapture(handler: () => void): Promise<() => void> {
-  if (!inTauri) return () => {};
+  if (!inTauri) {
+    // In the browser preview the shortcut only works while the page has the focus.
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey && e.altKey && e.code === "KeyN")) return;
+      e.preventDefault();
+      handler();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }
   try {
     if (await isRegistered(QUICK_CAPTURE_SHORTCUT)) await unregister(QUICK_CAPTURE_SHORTCUT);
     await register(QUICK_CAPTURE_SHORTCUT, (event) => {
@@ -149,4 +161,88 @@ export function onSettingsMenu(handler: () => void): () => void {
   return () => {
     if (settingsHandler === handler) settingsHandler = null;
   };
+}
+
+/** Quit: the app ends when its window is gone. Save what is pending before calling this. */
+export async function closeApp(): Promise<void> {
+  if (inTauri) await getCurrentWindow().destroy();
+}
+
+/* ---------- menu bar icon (the system tray on Windows and Linux) ---------- */
+
+/** A line of the menu under the icon. Without `action` it is a heading that cannot be chosen. */
+export type TrayItem = { text: string; action?: () => void } | "separator";
+
+const TRAY_ID = "promptolog";
+let trayMenu: Menu | null = null;
+
+/** The ">_" of the app icon, black on nothing: macOS colours such a "template" image to suit the menu bar. */
+async function trayGlyph(): Promise<Image> {
+  const size = 44; // 22 points on a Retina screen
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const pen = canvas.getContext("2d");
+  if (!pen) throw new Error("No canvas to draw the icon on.");
+  pen.lineWidth = 5;
+  pen.lineCap = pen.lineJoin = "round";
+  pen.beginPath();
+  pen.moveTo(8, 11); // >
+  pen.lineTo(20, 22);
+  pen.lineTo(8, 33);
+  pen.moveTo(24, 33); // _
+  pen.lineTo(36, 33);
+  pen.stroke();
+  return Image.new(new Uint8Array(pen.getImageData(0, 0, size, size).data.buffer), size, size);
+}
+
+async function showTray(items: TrayItem[]): Promise<void> {
+  const menu = await Menu.new({
+    items: items.map((item) =>
+      item === "separator"
+        ? { item: "Separator" as const }
+        : // "&" marks a keyboard mnemonic in a menu; doubled, it is shown as itself.
+          { text: item.text.replace(/&/g, "&&"), enabled: !!item.action, action: item.action },
+    ),
+  });
+  // Found again by its id after the page reloads, so that there is never a second icon.
+  const tray = await TrayIcon.getById(TRAY_ID);
+  if (tray) {
+    await tray.setMenu(menu);
+  } else {
+    // The glyph suits the menu bar of macOS; elsewhere, and if it cannot be drawn, the icon of the app.
+    const glyph = isMac ? await trayGlyph().catch(() => null) : null;
+    await TrayIcon.new({
+      id: TRAY_ID,
+      icon: glyph ?? (await defaultWindowIcon()) ?? undefined,
+      iconAsTemplate: glyph !== null,
+      tooltip: "Promptolog",
+      menu,
+      showMenuOnLeftClick: true,
+    });
+  }
+  await trayMenu?.close();
+  trayMenu = menu;
+}
+
+let trayWanted: TrayItem[] | null = null;
+let trayBusy = false;
+
+/**
+ * Show the icon with this menu, or give the icon already shown a new menu. Does nothing in the browser preview.
+ * Calls made while one is being applied are not queued: only the last menu asked for is applied next.
+ * No timer here: a browser slows the timers of a window in the background, and that is when the icon is used.
+ */
+export function setTray(items: TrayItem[]): void {
+  if (!inTauri) return;
+  trayWanted = items;
+  if (trayBusy) return; // one at a time: two at once would both find no icon and create one each
+  trayBusy = true;
+  void (async () => {
+    while (trayWanted) {
+      const next = trayWanted;
+      trayWanted = null;
+      await showTray(next).catch((error) => console.warn("No menu bar icon:", error));
+    }
+    trayBusy = false;
+  })();
 }

@@ -27,11 +27,12 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 ## How it works for the user
 
 - **Write first.** `⌘N` opens an empty prompt, you type, it is saved as you go. The first line is the title.
-- **Scratchpad.** The box under the list is always there: type an idea, `⌘↵` saves it to the Inbox without leaving the prompt you were reading. `Ctrl+Alt+N` brings the window forward with the cursor in the scratchpad, from any application.
+- **Scratchpad.** The box under the list is always there: type an idea, `⌘↵` saves it to the Inbox without leaving the prompt you were reading. From any application, `Ctrl+Alt+N` brings the window forward with the same note in a larger box, ready to type.
 - **Projects.** One folder per project, plus an Inbox for what is not filed yet. Move a prompt with the Project menu above the editor. Rename or delete a project with the links next to its name, above its list.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Search.** `⌘K` (or `⌘⇧F`) searches every project at once, ignoring case and accents.
 - **Already written?** While you write, the footer points to earlier prompts that share most of their vocabulary.
+- **Menu bar icon.** While the app runs, its icon in the menu bar (the system tray on Windows and Linux) lists the newest prompts to use and those used last: choose one to copy it, from any application. "New prompt…" opens the larger scratchpad box.
 - **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Imported prompts are not counted, since nobody knows when they were written.
 - **Import.** Paste the content of one or several editor tabs. It is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing.
 - **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS: the prompts folder, the pause that ends a work session, the Ollama model.
@@ -69,17 +70,19 @@ src/
     keywords.ts    keyword and URL extraction (French + English stop words)
     grouping.ts    offline project suggestions for the import (TF-IDF + clustering)
     activity.ts    writing activity: prompts per day, hour and weekday, work sessions
+    tray.ts        which prompts the menu bar icon lists
     ollama.ts      optional local Ollama client: list models, improve, group
-    platform.ts    everything Tauri-specific (clipboard, folder picker, hotkey, menus, HTTP)
+    platform.ts    everything Tauri-specific (clipboard, folder picker, hotkey, menus, menu bar icon, HTTP)
     fs/            file-system adapters: Tauri plugin, and in-memory for tests and browser preview
   useLibrary.ts    React state + actions, with a queue so disk operations never overlap
   useOllama.ts     detects Ollama and remembers the chosen model
+  useTray.ts       keeps the menu of the menu bar icon in step with the library
   components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, Activity, ImportDialog,
-                   and the modal windows built on Modal: SettingsDialog, ConfirmDialog
+                   and the modal windows built on Modal: SettingsDialog, CaptureDialog, ConfirmDialog
 src-tauri/
   src/lib.rs               registers the plugins; no other Rust code
   capabilities/*.json      what the window is allowed to do (files under $HOME, clipboard write,
-                           folder picker, hotkey, HTTP to 127.0.0.1:11434 only)
+                           folder picker, hotkey, menu bar icon, HTTP to 127.0.0.1:11434 only)
   tauri.conf.json          window, CSP, bundle
 tests/             Vitest unit tests
 ```
@@ -89,12 +92,13 @@ Things you may want to change:
 - Global hotkey: `QUICK_CAPTURE_SHORTCUT` in `src/lib/platform.ts`.
 - Grouping sensitivity: `DEFAULT_THRESHOLD` in `src/lib/grouping.ts`.
 - The default pause that ends a work session (the user changes it in Settings): `SESSION_GAP_MINUTES` in `src/lib/activity.ts`.
+- How many prompts the menu bar icon lists: `TRAY_TO_USE` and `TRAY_USED` in `src/lib/tray.ts`.
 - Ollama prompts: `IMPROVE_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
 
 ## Known limits of this first version
 
 - Not yet run on macOS by its author: it was built and exercised on Linux (see the spec in the Claude project for what was tested).
-- No menu bar item yet; closing the window quits the app.
+- Closing the window quits the app, and the menu bar icon goes with it.
 - No file watcher: external changes appear when the window regains focus.
 - The library folder must be inside the home folder.
 - The Ollama features were tested against a stand-in server that mimics the documented API, not against a real model.

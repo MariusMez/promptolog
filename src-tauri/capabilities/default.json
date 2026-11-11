@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the Promptolog window may do: read and write prompt files inside the home folder, open the folder picker, write to the clipboard, and talk to a local Ollama server (optional).",
+  "description": "What the Promptolog window may do: read and write prompt files inside the home folder, open the folder picker, write to the clipboard, show an icon with a menu in the menu bar, and talk to a local Ollama server (optional).",
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "core:app:allow-default-window-icon",
     "core:window:allow-show",
     "core:window:allow-unminimize",
     "core:window:allow-set-focus",

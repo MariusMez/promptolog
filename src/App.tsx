@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Activity } from "./components/Activity";
+import { CaptureDialog } from "./components/CaptureDialog";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { EditorPane } from "./components/EditorPane";
 import { ImportDialog } from "./components/ImportDialog";
@@ -10,19 +11,23 @@ import {
   beforeWindowCloses,
   bringToFront,
   chooseFolder,
+  closeApp,
   copyText,
+  getScratch,
   getSessionGap,
   inTauri,
   MOD,
   onQuickCapture,
   onSettingsMenu,
   QUICK_CAPTURE_SHORTCUT,
+  saveScratch,
   saveSessionGap,
 } from "./lib/platform";
 import { findSimilar, queryTerms, searchPrompts } from "./lib/search";
 import { INBOX, type View } from "./lib/types";
 import { useLibrary } from "./useLibrary";
 import { useOllama } from "./useOllama";
+import { useTray } from "./useTray";
 
 export default function App() {
   const api = useLibrary();
@@ -36,7 +41,11 @@ export default function App() {
   // The project whose deletion waits for a yes.
   const [deleting, setDeleting] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The quick-capture window: the scratchpad with room to write, for when you come from another application.
+  const [captureOpen, setCaptureOpen] = useState(false);
   const [sessionGap, setSessionGap] = useState(getSessionGap);
+  // The scratchpad note, kept between sessions until it is saved as a prompt.
+  const [scratch, setScratchText] = useState(getScratch);
   const searchRef = useRef<HTMLInputElement>(null);
   const scratchRef = useRef<HTMLTextAreaElement>(null);
 
@@ -73,13 +82,31 @@ export default function App() {
     [api.create, currentView.kind, currentView.kind === "project" ? currentView.name : ""],
   );
 
+  const setScratch = (text: string) => {
+    setScratchText(text);
+    saveScratch(text);
+  };
+  const saveScratchNote = async () => {
+    const text = scratch.trim();
+    if (text === "" || !(await api.capture(text))) return false;
+    setScratch("");
+    return true;
+  };
+
   // Keep the latest callbacks reachable from listeners that are registered once.
   const latest = useRef({ newPrompt, api });
   latest.current = { newPrompt, api };
 
-  // No window over the "loading" and "cannot use this folder" pages.
+  // One window at a time, and none over the "loading" and "cannot use this folder" pages.
   const openSettings = useCallback(() => {
-    if (latest.current.api.phase === "ready") setSettingsOpen(true);
+    if (latest.current.api.phase !== "ready") return;
+    setCaptureOpen(false);
+    setSettingsOpen(true);
+  }, []);
+  const openCapture = useCallback(() => {
+    if (latest.current.api.phase !== "ready") return;
+    setSettingsOpen(false);
+    setCaptureOpen(true);
   }, []);
 
   useEffect(() => {
@@ -112,13 +139,21 @@ export default function App() {
   // "Settings…" in the application menu (macOS).
   useEffect(() => onSettingsMenu(openSettings), [openSettings]);
 
+  useTray(lib.prompts, api.phase === "ready", {
+    onNewPrompt: () => void bringToFront().then(openCapture),
+    onCopy: (uid) => void api.copy(uid),
+    onOpen: () => void bringToFront(),
+    onSettings: () => void bringToFront().then(openSettings),
+    onQuit: () => void api.flush().then(closeApp),
+  });
+
   // Quick capture from any application, and saving before the window closes.
   useEffect(() => {
     let stopped = false;
     const cleanups: (() => void)[] = [];
     const keep = (off: () => void) => (stopped ? off() : cleanups.push(off));
     void onQuickCapture(() => {
-      void bringToFront().then(() => scratchRef.current?.focus());
+      void bringToFront().then(openCapture);
     }).then(keep);
     void beforeWindowCloses(async () => {
       await latest.current.api.flush();
@@ -127,7 +162,7 @@ export default function App() {
       stopped = true;
       cleanups.forEach((off) => off());
     };
-  }, []);
+  }, [openCapture]);
 
   // Files may have changed while the app was in the background (another editor, a sync tool).
   useEffect(() => {
@@ -212,7 +247,9 @@ export default function App() {
         onCopy={(uid) => void api.copy(uid)}
         onNew={() => newPrompt()}
         scratchRef={scratchRef}
-        onCapture={async (text) => (await api.capture(text)) ?? false}
+        scratch={scratch}
+        onScratch={setScratch}
+        onSaveScratch={() => void saveScratchNote()}
         onRenameProject={async (from, to) => {
           const name = await api.renameProject(from, to);
           setView({ kind: "project", name });
@@ -273,7 +310,7 @@ export default function App() {
           <div className="welcome quiet">
             <p>
               Select a prompt, or press {MOD}N to write a new one.
-              {inTauri && ` From any other application, ${QUICK_CAPTURE_SHORTCUT.replace(/\+/g, " + ")} brings up the scratchpad.`}
+              {inTauri && ` From any other application, ${QUICK_CAPTURE_SHORTCUT.replace(/\+/g, " + ")} opens a window to write one.`}
             </p>
           </div>
         )}
@@ -328,6 +365,10 @@ export default function App() {
           ollama={ollama}
           onClose={() => setSettingsOpen(false)}
         />
+      )}
+
+      {captureOpen && (
+        <CaptureDialog text={scratch} onText={setScratch} onSave={saveScratchNote} onClose={() => setCaptureOpen(false)} />
       )}
 
       {importOpen && (

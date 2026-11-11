@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { getScratch, MOD, saveScratch } from "../lib/platform";
+import { MOD } from "../lib/platform";
 import { excerpt } from "../lib/search";
 import { previewOf, shortDate, titleOf } from "../lib/text";
 import { INBOX, type Prompt, type View } from "../lib/types";
@@ -20,25 +20,18 @@ interface Props {
   onRenameProject: (from: string, to: string) => Promise<void>;
   onDeleteProject: (name: string) => void;
   scratchRef: RefObject<HTMLTextAreaElement | null>;
-  onCapture: (text: string) => Promise<boolean>;
+  /** The scratchpad note, kept by the app because the quick-capture window shows it too. */
+  scratch: string;
+  onScratch: (text: string) => void;
+  onSaveScratch: () => void;
 }
 
 /**
  * Always visible: write an idea down first, file it later.
  * Saving turns the note into a prompt in the Inbox; unsaved text is kept between sessions.
  */
-function Scratchpad({ inputRef, onCapture }: { inputRef: RefObject<HTMLTextAreaElement | null>; onCapture: Props["onCapture"] }) {
-  const [text, setText] = useState(getScratch);
+function Scratchpad({ inputRef, text, onText, onSave }: { inputRef: RefObject<HTMLTextAreaElement | null>; text: string; onText: (text: string) => void; onSave: () => void }) {
   const empty = text.trim() === "";
-
-  const update = (value: string) => {
-    setText(value);
-    saveScratch(value);
-  };
-  const save = async () => {
-    if (empty) return;
-    if (await onCapture(text.trim())) update("");
-  };
 
   return (
     <div className="scratch">
@@ -51,11 +44,11 @@ function Scratchpad({ inputRef, onCapture }: { inputRef: RefObject<HTMLTextAreaE
         spellCheck={false}
         placeholder="Write an idea down, file it later"
         value={text}
-        onChange={(e) => update(e.target.value)}
+        onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
             e.preventDefault();
-            void save();
+            onSave();
           } else if (e.key === "Escape") {
             e.currentTarget.blur();
           }
@@ -63,7 +56,7 @@ function Scratchpad({ inputRef, onCapture }: { inputRef: RefObject<HTMLTextAreaE
       />
       <div className="scratch-foot">
         <span>{MOD}↵ saves it to the Inbox</span>
-        <button className="btn" disabled={empty} onClick={() => void save()}>
+        <button className="btn" disabled={empty} onClick={onSave}>
           Save to Inbox
         </button>
       </div>
@@ -258,7 +251,7 @@ export function PromptList(props: Props) {
         )}
       </div>
 
-      <Scratchpad inputRef={props.scratchRef} onCapture={props.onCapture} />
+      <Scratchpad inputRef={props.scratchRef} text={props.scratch} onText={props.onScratch} onSave={props.onSaveScratch} />
     </section>
   );
 }
