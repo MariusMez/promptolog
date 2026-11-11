@@ -1,0 +1,11 @@
+{
+  "identifier": "desktop-capability",
+  "description": "Quick-capture hotkey (desktop only).",
+  "platforms": ["macOS", "windows", "linux"],
+  "windows": ["main"],
+  "permissions": [
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister",
+    "global-shortcut:allow-is-registered"
+  ]
+}

@@ -1,0 +1,169 @@
+/**
+ * Optional helpers that use a local Ollama server (https://ollama.com).
+ * Nothing leaves the machine. When Ollama is not running, the app hides these
+ * features and falls back to keyword grouping.
+ *
+ * API used: GET /api/tags, POST /api/chat (non-streaming, with a JSON schema in
+ * `format` for structured answers).
+ */
+import type { SuggestedGroup } from "./grouping";
+import { cleanProjectName, fold } from "./text";
+import { INBOX } from "./types";
+
+export const OLLAMA_URL = "http://127.0.0.1:11434";
+
+/** `fetch`, injected so the Tauri HTTP plugin (no CORS) or a test double can be used. */
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Names of the installed models that can chat (embedding-only models are left out). */
+export async function listModels(fetchFn: FetchLike, signal?: AbortSignal): Promise<string[]> {
+  const response = await fetchFn(`${OLLAMA_URL}/api/tags`, { signal });
+  if (!response.ok) throw new Error(`Ollama answered ${response.status}`);
+  const data = (await response.json()) as { models?: { name?: string }[] };
+  return (data.models ?? [])
+    .map((m) => m.name ?? "")
+    .filter((name) => name !== "" && !/embed|bge-|minilm/i.test(name))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+interface ChatRequest {
+  model: string;
+  system: string;
+  user: string;
+  /** JSON schema the answer must follow. */
+  format?: object;
+  temperature?: number;
+  signal?: AbortSignal;
+}
+
+export async function chat(fetchFn: FetchLike, request: ChatRequest): Promise<string> {
+  const response = await fetchFn(`${OLLAMA_URL}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: request.signal,
+    body: JSON.stringify({
+      model: request.model,
+      messages: [
+        { role: "system", content: request.system },
+        { role: "user", content: request.user },
+      ],
+      stream: false,
+      ...(request.format ? { format: request.format } : {}),
+      options: { temperature: request.temperature ?? 0, num_ctx: 8192 },
+    }),
+  });
+  if (!response.ok) {
+    let detail = "";
+    try {
+      detail = ((await response.json()) as { error?: string }).error ?? "";
+    } catch {
+      /* no JSON body */
+    }
+    throw new Error(detail || `Ollama answered ${response.status}`);
+  }
+  const data = (await response.json()) as { message?: { content?: string } };
+  return data.message?.content ?? "";
+}
+
+/* ---------- improve a prompt ---------- */
+
+const IMPROVE_SYSTEM = `You improve prompts that a developer is about to give to an AI assistant.
+Rewrite the prompt so it is clear, complete and unambiguous: fix spelling and grammar, state the goal first, then the context, then the constraints and the expected result.
+Keep every fact, name, URL, file path, number and code snippet exactly as written. Do not invent requirements. Do not answer or carry out the prompt.
+Write in the same language as the original prompt.
+Return only the rewritten prompt as plain text, with no introduction, no commentary and no Markdown formatting.`;
+
+export async function improvePrompt(fetchFn: FetchLike, model: string, text: string, signal?: AbortSignal): Promise<string> {
+  const answer = await chat(fetchFn, { model, system: IMPROVE_SYSTEM, user: text, temperature: 0.2, signal });
+  return answer
+    .trim()
+    .replace(/^```[a-z]*\n([\s\S]*?)\n```$/i, "$1")
+    .trim();
+}
+
+/* ---------- group prompts into projects ---------- */
+
+const GROUP_SYSTEM = `You file prompts that a developer wrote for AI assistants into projects.
+A project is the application, product or subject a prompt is about – not the kind of task (bug, feature, question).
+For each prompt, reuse a name from "Known projects" when the prompt belongs to it. Otherwise give a short new name: one to three words, in the language of the prompts.
+Use "${INBOX}" only when a prompt is too vague to tell.`;
+
+const GROUP_FORMAT = {
+  type: "object",
+  properties: {
+    assignments: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { id: { type: "integer" }, project: { type: "string" } },
+        required: ["id", "project"],
+      },
+    },
+  },
+  required: ["assignments"],
+};
+
+export interface OllamaGroupingOptions {
+  existingProjects?: string[];
+  /** Called after each batch with the number of prompts filed so far. */
+  onProgress?: (done: number, total: number) => void;
+  signal?: AbortSignal;
+  batchSize?: number;
+}
+
+const shorten = (text: string, max = 500) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? flat.slice(0, max) + "…" : flat;
+};
+
+/**
+ * Ask a local model to file each prompt, a batch at a time. Project names found
+ * in earlier batches are passed to later ones so the names stay consistent.
+ */
+export async function groupWithOllama(
+  fetchFn: FetchLike,
+  model: string,
+  texts: string[],
+  options: OllamaGroupingOptions = {},
+): Promise<SuggestedGroup[]> {
+  const batchSize = options.batchSize ?? 15;
+  const names: string[] = (options.existingProjects ?? []).filter((n) => n !== INBOX);
+  const canonical = (raw: string): string => {
+    const clean = cleanProjectName(raw);
+    if (!clean || fold(clean) === fold(INBOX)) return INBOX;
+    const known = names.find((n) => fold(n) === fold(clean));
+    if (known) return known;
+    names.push(clean);
+    return clean;
+  };
+
+  const projectOf = new Array<string>(texts.length).fill(INBOX);
+  for (let start = 0; start < texts.length; start += batchSize) {
+    const batch = texts.slice(start, start + batchSize);
+    const user =
+      `Known projects: ${JSON.stringify(names)}\n\nPrompts:\n` +
+      batch.map((text, i) => `[${i + 1}] ${shorten(text)}`).join("\n") +
+      `\n\nReturn one assignment per prompt, with its number as id.`;
+    const answer = await chat(fetchFn, { model, system: GROUP_SYSTEM, user, format: GROUP_FORMAT, signal: options.signal });
+    let assignments: { id?: unknown; project?: unknown }[] = [];
+    try {
+      const parsed = JSON.parse(answer) as { assignments?: unknown };
+      if (Array.isArray(parsed.assignments)) assignments = parsed.assignments;
+    } catch {
+      /* the model did not return JSON: this batch stays in the Inbox */
+    }
+    for (const a of assignments) {
+      const index = typeof a.id === "number" ? a.id - 1 : -1;
+      if (index >= 0 && index < batch.length && typeof a.project === "string") {
+        projectOf[start + index] = canonical(a.project);
+      }
+    }
+    options.onProgress?.(Math.min(start + batchSize, texts.length), texts.length);
+  }
+
+  const groups = new Map<string, number[]>();
+  projectOf.forEach((project, i) => groups.set(project, [...(groups.get(project) ?? []), i]));
+  return [...groups]
+    .map(([name, items]) => ({ name, items }))
+    .sort((a, b) => (a.name === INBOX ? 1 : b.name === INBOX ? -1 : b.items.length - a.items.length));
+}

@@ -1,0 +1,392 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FsAdapter } from "./lib/fs/types";
+import {
+  byProject,
+  createProject,
+  createPrompt,
+  discardIfEmpty,
+  ensureLibrary,
+  finalizeName,
+  importPrompts,
+  movePrompt,
+  renameProject,
+  restorePrompt,
+  savePrompt,
+  scanLibrary,
+  setUsed,
+  trashPrompt,
+  type ImportGroup,
+} from "./lib/library";
+import { copyText, getFs, getRoot, saveRoot } from "./lib/platform";
+import { isProvisionalName } from "./lib/text";
+import { INBOX, type Library, type Prompt } from "./lib/types";
+
+export interface Toast {
+  id: number;
+  message: string;
+  undo?: () => void;
+}
+
+const SAVE_DELAY = 500;
+const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * The library as React state, plus every action the UI can take on it.
+ * Disk operations run one after the other (a queue), so a save can never
+ * overtake a rename; edits are written half a second after you stop typing.
+ */
+export function useLibrary() {
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [root, setRoot] = useState("");
+  const [lib, setLib] = useState<Library>({ projects: [], prompts: [] });
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [focusUid, setFocusUid] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+
+  const fsRef = useRef<FsAdapter | null>(null);
+  const rootRef = useRef("");
+  const libRef = useRef(lib);
+  const selectedRef = useRef<string | null>(null);
+  const pending = useRef(new Map<string, string>());
+  const saveTimer = useRef<number | undefined>(undefined);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Change the library state; `libRef` is updated at once so queued work sees the latest value. */
+  const commit = useCallback((change: (lib: Library) => Library) => {
+    libRef.current = change(libRef.current);
+    setLib(libRef.current);
+  }, []);
+
+  const find = (uid: string) => libRef.current.prompts.find((p) => p.uid === uid);
+  const replace = (next: Prompt) =>
+    commit((l) => ({ ...l, prompts: l.prompts.map((p) => (p.uid === next.uid ? next : p)) }));
+
+  const notify = useCallback((message: string, undo?: () => void) => {
+    setToast({ id: Date.now(), message, undo });
+  }, []);
+
+  /** Add work to the disk queue. Errors are shown, and do not block what comes next. */
+  const enqueue = useCallback(
+    <T,>(work: (fs: FsAdapter, root: string) => Promise<T>): Promise<T | undefined> => {
+      const run = async () => {
+        if (!fsRef.current) return undefined;
+        try {
+          return await work(fsRef.current, rootRef.current);
+        } catch (e) {
+          notify(`That did not work: ${describe(e)}`);
+          return undefined;
+        }
+      };
+      const next = queue.current.then(run, run);
+      queue.current = next;
+      return next;
+    },
+    [notify],
+  );
+
+  /** Write every edited prompt to disk now. */
+  const flush = useCallback(() => {
+    window.clearTimeout(saveTimer.current);
+    return enqueue(async (fs, root) => {
+      const edits = [...pending.current];
+      pending.current.clear();
+      for (const [uid, body] of edits) {
+        const prompt = find(uid);
+        if (!prompt) continue;
+        const saved = await savePrompt(fs, root, prompt, body);
+        // Keep the newest text if the user typed again while the file was being written.
+        const latest = find(uid);
+        if (latest) replace({ ...latest, updated: saved.updated });
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enqueue]);
+
+  /** When you leave a prompt: drop it if empty, or name its file after its first line. */
+  const settle = useCallback(
+    (uid: string) => {
+      void flush();
+      void enqueue(async (fs, root) => {
+        const prompt = find(uid);
+        if (!prompt || selectedRef.current === uid) return;
+        if (await discardIfEmpty(fs, root, prompt)) {
+          commit((l) => ({ ...l, prompts: l.prompts.filter((p) => p.uid !== uid) }));
+        } else if (isProvisionalName(prompt.fileName)) {
+          replace(await finalizeName(fs, root, prompt));
+        }
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [enqueue, flush, commit],
+  );
+
+  const select = useCallback(
+    (uid: string | null, focusEditor = false) => {
+      const previous = selectedRef.current;
+      selectedRef.current = uid;
+      setSelectedUid(uid);
+      setFocusUid(focusEditor ? uid : null);
+      if (previous && previous !== uid) settle(previous);
+    },
+    [settle],
+  );
+
+  /** Read the library from disk. `keepSelection` is used when re-reading after the window regains focus. */
+  const load = useCallback(
+    async (keepSelection: boolean) => {
+      try {
+        if (keepSelection) await flush();
+        await enqueue(async (fs, root) => {
+          let scanned = await scanLibrary(fs, root, libRef.current.prompts);
+          // Tidy what an earlier session left behind: empty prompts go, unnamed files get their name.
+          const tidied: Prompt[] = [];
+          for (const prompt of scanned.prompts) {
+            if (prompt.uid === selectedRef.current) tidied.push(prompt);
+            else if (isProvisionalName(prompt.fileName) && (await discardIfEmpty(fs, root, prompt))) continue;
+            else tidied.push(await finalizeName(fs, root, prompt));
+          }
+          scanned = { ...scanned, prompts: tidied };
+          // Text typed while the scan was running wins over what was on disk.
+          for (const [uid, body] of pending.current) {
+            scanned.prompts = scanned.prompts.map((p) => (p.uid === uid ? { ...p, body } : p));
+          }
+          commit(() => scanned);
+          if (selectedRef.current && !scanned.prompts.some((p) => p.uid === selectedRef.current)) {
+            selectedRef.current = null;
+            setSelectedUid(null);
+          }
+          setError(null);
+          setPhase("ready");
+        });
+      } catch (e) {
+        setError(describe(e));
+        setPhase("error");
+      }
+    },
+    [commit, enqueue, flush],
+  );
+
+  // enqueue() turns errors into a toast; for the first read we want the full-page message instead,
+  // so check that the folder can be created and listed before loading.
+  const firstLoad = useCallback(async () => {
+    try {
+      fsRef.current = await getFs();
+      rootRef.current = await getRoot();
+      setRoot(rootRef.current);
+      await ensureLibrary(fsRef.current, rootRef.current);
+      await fsRef.current.readDir(rootRef.current);
+      await load(false);
+    } catch (e) {
+      setError(describe(e));
+      setPhase("error");
+    }
+  }, [load]);
+
+  useEffect(() => {
+    void firstLoad();
+  }, [firstLoad]);
+
+  const edit = useCallback(
+    (uid: string, body: string) => {
+      const prompt = find(uid);
+      if (!prompt || prompt.body === body) return;
+      replace({ ...prompt, body });
+      pending.current.set(uid, body);
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => void flush(), SAVE_DELAY);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [flush],
+  );
+
+  const create = useCallback(
+    async (project: string) => {
+      const prompt = await enqueue((fs, root) => createPrompt(fs, root, project));
+      if (!prompt) return;
+      commit((l) => ({
+        projects: l.projects.includes(project) ? l.projects : [...l.projects, project].sort(byProject),
+        prompts: [prompt, ...l.prompts],
+      }));
+      select(prompt.uid, true);
+    },
+    [commit, enqueue, select],
+  );
+
+  /** Save a scratchpad note as a prompt in the Inbox, without opening it. */
+  const capture = useCallback(
+    async (text: string) => {
+      const prompt = await enqueue((fs, root) => createPrompt(fs, root, INBOX, text, { named: true }));
+      if (!prompt) return false;
+      commit((l) => ({ ...l, prompts: [prompt, ...l.prompts] }));
+      notify("Saved to the Inbox.", () => {
+        void enqueue(async (fs, root) => {
+          const current = find(prompt.uid);
+          if (!current) return;
+          await trashPrompt(fs, root, current);
+          commit((l) => ({ ...l, prompts: l.prompts.filter((p) => p.uid !== prompt.uid) }));
+        });
+      });
+      return true;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commit, enqueue, notify],
+  );
+
+  const markUsed = useCallback(
+    (uid: string, used: boolean) =>
+      enqueue(async (fs, root) => {
+        const prompt = find(uid);
+        if (prompt) replace(await setUsed(fs, root, prompt, used ? new Date().toISOString() : null));
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [enqueue],
+  );
+
+  const copy = useCallback(
+    async (uid: string) => {
+      const prompt = find(uid);
+      if (!prompt || prompt.body.trim() === "") return;
+      try {
+        await copyText(prompt.body);
+      } catch (e) {
+        notify(`Could not copy: ${describe(e)}`);
+        return;
+      }
+      if (prompt.usedAt) {
+        notify("Copied.");
+      } else {
+        await markUsed(uid, true);
+        notify("Copied. Marked as used.", () => void markUsed(uid, false));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [markUsed, notify],
+  );
+
+  const move = useCallback(
+    (uid: string, project: string) => {
+      void flush();
+      return enqueue(async (fs, root) => {
+        const prompt = find(uid);
+        if (prompt) replace(await movePrompt(fs, root, prompt, project));
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [enqueue, flush],
+  );
+
+  const remove = useCallback(
+    (uid: string) => {
+      void flush();
+      return enqueue(async (fs, root) => {
+        const prompt = find(uid);
+        if (!prompt) return;
+        if (await discardIfEmpty(fs, root, prompt)) {
+          commit((l) => ({ ...l, prompts: l.prompts.filter((p) => p.uid !== uid) }));
+        } else {
+          const trashed = await trashPrompt(fs, root, prompt);
+          commit((l) => ({ ...l, prompts: l.prompts.filter((p) => p.uid !== uid) }));
+          notify("Deleted.", () => {
+            void enqueue(async (fs2, root2) => {
+              const restored = await restorePrompt(fs2, root2, trashed);
+              commit((l) => ({ ...l, prompts: [restored, ...l.prompts] }));
+            });
+          });
+        }
+        if (selectedRef.current === uid) {
+          selectedRef.current = null;
+          setSelectedUid(null);
+        }
+      });
+    },
+    [commit, enqueue, flush, notify],
+  );
+
+  /** Throws with a readable message when the name is empty or taken, so the form can show it. */
+  const addProject = useCallback(async (name: string) => {
+    if (!fsRef.current) throw new Error("The library is not loaded yet.");
+    const created = await createProject(fsRef.current, rootRef.current, name);
+    commit((l) => ({ ...l, projects: [...l.projects, created].sort(byProject) }));
+    return created;
+  }, [commit]);
+
+  const renameProjectTo = useCallback(
+    async (from: string, to: string) => {
+      await flush();
+      if (!fsRef.current) throw new Error("The library is not loaded yet.");
+      await queue.current;
+      const name = await renameProject(fsRef.current, rootRef.current, from, to);
+      commit((l) => ({
+        projects: l.projects.map((p) => (p === from ? name : p)).sort(byProject),
+        prompts: l.prompts.map((p) => (p.project === from ? { ...p, project: name, id: `${name}/${p.fileName}` } : p)),
+      }));
+      return name;
+    },
+    [commit, flush],
+  );
+
+  const importGroups = useCallback(
+    async (groups: ImportGroup[], markAsUsed: boolean) => {
+      const created = await enqueue((fs, root) => importPrompts(fs, root, groups, { markUsed: markAsUsed }));
+      if (!created) return 0;
+      commit((l) => ({
+        projects: [...new Set([...l.projects, ...created.map((p) => p.project)])].sort(byProject),
+        prompts: [...created, ...l.prompts],
+      }));
+      return created.length;
+    },
+    [commit, enqueue],
+  );
+
+  const changeRoot = useCallback(
+    async (path: string) => {
+      await flush();
+      await queue.current;
+      saveRoot(path);
+      rootRef.current = path;
+      setRoot(path);
+      selectedRef.current = null;
+      setSelectedUid(null);
+      libRef.current = { projects: [], prompts: [] };
+      setPhase("loading");
+      try {
+        await ensureLibrary(fsRef.current!, path);
+        await fsRef.current!.readDir(path);
+        await load(false);
+      } catch (e) {
+        setError(describe(e));
+        setPhase("error");
+      }
+    },
+    [flush, load],
+  );
+
+  return {
+    phase,
+    error,
+    root,
+    lib,
+    selectedUid,
+    focusUid,
+    toast,
+    dismissToast: () => setToast(null),
+    notify,
+    select,
+    edit,
+    create,
+    capture,
+    copy,
+    markUsed,
+    move,
+    remove,
+    addProject,
+    renameProject: renameProjectTo,
+    importGroups,
+    changeRoot,
+    flush,
+    rescan: () => load(true),
+  };
+}
+
+export type LibraryApi = ReturnType<typeof useLibrary>;

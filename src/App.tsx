@@ -1,0 +1,259 @@
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { EditorPane } from "./components/EditorPane";
+import { ImportDialog } from "./components/ImportDialog";
+import { PromptList } from "./components/PromptList";
+import { Sidebar } from "./components/Sidebar";
+import { beforeWindowCloses, bringToFront, chooseFolder, copyText, inTauri, MOD, onQuickCapture, QUICK_CAPTURE_SHORTCUT } from "./lib/platform";
+import { findSimilar, queryTerms, searchPrompts } from "./lib/search";
+import { INBOX, type View } from "./lib/types";
+import { useLibrary } from "./useLibrary";
+import { useOllama } from "./useOllama";
+
+export default function App() {
+  const api = useLibrary();
+  const ollama = useOllama();
+  const { lib } = api;
+  const [view, setView] = useState<View>({ kind: "all" });
+  const [query, setQuery] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const scratchRef = useRef<HTMLTextAreaElement>(null);
+
+  // A project can disappear (renamed or removed outside the app): fall back to everything.
+  const currentView: View = view.kind === "project" && !lib.projects.includes(view.name) ? { kind: "all" } : view;
+  const terms = useMemo(() => queryTerms(query), [query]);
+  const searching = terms.length > 0;
+
+  const visible = useMemo(() => {
+    if (searching) return searchPrompts(lib.prompts, query);
+    const inView = currentView.kind === "all" ? lib.prompts : lib.prompts.filter((p) => p.project === currentView.name);
+    return [...inView].sort((a, b) => b.created.localeCompare(a.created));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lib.prompts, query, searching, currentView.kind, currentView.kind === "project" ? currentView.name : ""]);
+
+  const selected = lib.prompts.find((p) => p.uid === api.selectedUid) ?? null;
+  const deferredPrompts = useDeferredValue(lib.prompts);
+  const deferredSelected = useDeferredValue(selected);
+  const similar = useMemo(
+    () => (deferredSelected ? findSimilar(deferredSelected, deferredPrompts) : []),
+    [deferredSelected, deferredPrompts],
+  );
+
+  const newPrompt = useCallback(
+    (project?: string) => {
+      setQuery("");
+      void api.create(project ?? (currentView.kind === "project" ? currentView.name : INBOX));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api.create, currentView.kind, currentView.kind === "project" ? currentView.name : ""],
+  );
+
+  // Keep the latest callbacks reachable from listeners that are registered once.
+  const latest = useRef({ newPrompt, api });
+  latest.current = { newPrompt, api };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "n" && !e.shiftKey) {
+        e.preventDefault();
+        latest.current.newPrompt();
+      } else if ((key === "k" && !e.shiftKey) || (key === "f" && e.shiftKey)) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      } else if (key === "j" && !e.shiftKey) {
+        e.preventDefault();
+        scratchRef.current?.focus();
+      } else if (key === "c" && e.shiftKey) {
+        e.preventDefault();
+        const uid = latest.current.api.selectedUid;
+        if (uid) void latest.current.api.copy(uid);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Quick capture from any application, and saving before the window closes.
+  useEffect(() => {
+    let stopped = false;
+    const cleanups: (() => void)[] = [];
+    const keep = (off: () => void) => (stopped ? off() : cleanups.push(off));
+    void onQuickCapture(() => {
+      void bringToFront().then(() => scratchRef.current?.focus());
+    }).then(keep);
+    void beforeWindowCloses(async () => {
+      await latest.current.api.flush();
+    }).then(keep);
+    return () => {
+      stopped = true;
+      cleanups.forEach((off) => off());
+    };
+  }, []);
+
+  // Files may have changed while the app was in the background (another editor, a sync tool).
+  useEffect(() => {
+    let last = Date.now();
+    const onFocus = () => {
+      if (Date.now() - last < 3000) return;
+      last = Date.now();
+      void latest.current.api.rescan();
+    };
+    const onBlur = () => void latest.current.api.flush();
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  const { toast, dismissToast } = api;
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(dismissToast, 6000);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toast?.id]);
+
+  const pickFolder = async () => {
+    const picked = await chooseFolder(api.root);
+    if (picked) await api.changeRoot(picked);
+  };
+
+  if (api.phase === "loading") return <div className="fullpage">Reading your prompts…</div>;
+
+  if (api.phase === "error") {
+    return (
+      <div className="fullpage">
+        <h1>Promptolog cannot use this folder</h1>
+        <p className="path">{api.root}</p>
+        <p>{api.error}</p>
+        <p>Choose a folder inside your home folder, for example one synced by iCloud Drive or a Git repository.</p>
+        {inTauri && (
+          <button className="btn primary" onClick={pickFolder}>
+            Choose another folder
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <Sidebar
+        lib={lib}
+        view={currentView}
+        searching={searching}
+        onView={(v) => {
+          setQuery("");
+          setView(v);
+        }}
+        onAddProject={api.addProject}
+        root={api.root}
+        onChangeRoot={pickFolder}
+        onImport={() => {
+          dismissToast();
+          setImportOpen(true);
+        }}
+        ollama={ollama}
+      />
+
+      <PromptList
+        view={currentView}
+        prompts={visible}
+        terms={terms}
+        query={query}
+        onQuery={setQuery}
+        searchRef={searchRef}
+        selectedUid={api.selectedUid}
+        onSelect={api.select}
+        onCopy={(uid) => void api.copy(uid)}
+        onNew={() => newPrompt()}
+        scratchRef={scratchRef}
+        onCapture={async (text) => (await api.capture(text)) ?? false}
+        onRenameProject={async (from, to) => {
+          const name = await api.renameProject(from, to);
+          setView({ kind: "project", name });
+        }}
+      />
+
+      <main className="main">
+        {selected ? (
+          <EditorPane
+            prompt={selected}
+            projects={lib.projects}
+            autoFocus={api.focusUid === selected.uid}
+            similar={similar}
+            ollama={ollama}
+            onEdit={(body) => api.edit(selected.uid, body)}
+            onCopy={() => void api.copy(selected.uid)}
+            onMarkUsed={(used) => void api.markUsed(selected.uid, used)}
+            onMove={(project) => void api.move(selected.uid, project)}
+            onDelete={() => void api.remove(selected.uid)}
+            onOpen={(uid) => api.select(uid)}
+            onCopyText={(text) => void copyText(text).then(() => api.notify("Suggestion copied."))}
+          />
+        ) : lib.prompts.length === 0 ? (
+          <div className="welcome">
+            <h1>Your prompts, in order</h1>
+            <p>
+              Write a prompt the way you would in a text editor: press {MOD}N and type. The first line becomes its title.
+              Copy it when you need it, and it moves to your history.
+            </p>
+            <p>
+              Each prompt is a plain text file in <span className="path">{api.root}</span>, one folder per project.
+            </p>
+            <div className="welcome-actions">
+              <button className="btn primary" onClick={() => newPrompt()}>
+                Write a prompt
+              </button>
+              <button className="btn" onClick={() => setImportOpen(true)}>
+                Import the prompts you already have
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="welcome quiet">
+            <p>
+              Select a prompt, or press {MOD}N to write a new one.
+              {inTauri && ` From any other application, ${QUICK_CAPTURE_SHORTCUT.replace(/\+/g, " + ")} brings up the scratchpad.`}
+            </p>
+          </div>
+        )}
+      </main>
+
+      {toast && (
+        <div className="toast" role="status">
+          <span>{toast.message}</span>
+          {toast.undo && (
+            <button
+              className="toast-undo"
+              onClick={() => {
+                toast.undo?.();
+                dismissToast();
+              }}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+
+      {importOpen && (
+        <ImportDialog
+          projects={lib.projects}
+          ollama={ollama}
+          onClose={() => setImportOpen(false)}
+          onImport={async (groups, markUsed) => {
+            const count = await api.importGroups(groups, markUsed);
+            if (count) api.notify(`Imported ${count} ${count === 1 ? "prompt" : "prompts"}.`);
+            return count;
+          }}
+        />
+      )}
+    </div>
+  );
+}
