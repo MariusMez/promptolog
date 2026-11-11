@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { improvePrompt } from "../lib/ollama";
 import { httpFetch, MOD } from "../lib/platform";
-import { shortDate, titleOf } from "../lib/text";
+import { dateTime, shortDate, titleOf } from "../lib/text";
 import type { Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
 import { TextEditor } from "./TextEditor";
@@ -66,7 +66,9 @@ export function EditorPane(props: Props) {
             ))}
           </select>
         </label>
-        <span className="editor-date">Written {shortDate(prompt.created)}</span>
+        <span className="editor-date" title={new Date(prompt.created).toLocaleString()}>
+          {prompt.imported ? `Imported ${shortDate(prompt.created)}` : `Written ${dateTime(prompt.created)}`}
+        </span>
         <span className="spacer" />
         <button className="btn quiet" onClick={props.onDelete}>
           Delete

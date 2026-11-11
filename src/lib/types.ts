@@ -7,8 +7,11 @@ export interface Prompt {
   project: string;
   fileName: string;
   body: string;
-  /** ISO dates. */
+  /** ISO date of the moment the prompt was first written (for an imported prompt, of the import). */
   created: string;
+  /** True for a prompt brought in by the import: nobody knows when it was written. */
+  imported: boolean;
+  /** ISO date of the last save. */
   updated: string;
   /** Set when the prompt was copied (or marked) as used; null while it waits. */
   usedAt: string | null;

@@ -17,6 +17,11 @@
   --hover: #e6eaf0;
   --mark: #ffe89a;
   --danger: #b3261e;
+  /* Calendar shades, few to many: the accent mixed into the sheet at 45, 63, 82 and 100 %. */
+  --heat-1: #adaceb;
+  --heat-2: #8f8ae1;
+  --heat-3: #7266d5;
+  --heat-4: #5a3fc8;
 
   --ui: "Atkinson Hyperlegible Next Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -39,6 +44,10 @@
     --hover: #222e40;
     --mark: #6b5a0a;
     --danger: #ff8a80;
+    --heat-1: #57588a;
+    --heat-2: #726eaf;
+    --heat-3: #8f86d7;
+    --heat-4: #ab9dff;
   }
 }
 
@@ -277,6 +286,11 @@ input[type="search"],
 
 .nav-item.quiet {
   color: var(--muted);
+}
+
+.nav-item[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .nav-label {
@@ -788,6 +802,331 @@ input[type="search"],
 .welcome.quiet {
   font-size: 13.5px;
   color: var(--faint);
+}
+
+/* ---------- activity ---------- */
+
+.activity {
+  height: 100%;
+  overflow-y: auto;
+  padding: 22px 34px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.activity > * {
+  flex: none;
+  max-width: 860px;
+}
+
+.activity-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.activity-head h1 {
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.activity-empty {
+  max-width: 54ch;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 18px 24px;
+  margin: 0;
+}
+
+.tile dt {
+  color: var(--muted);
+}
+
+.tile dd {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.tile dd.tile-note,
+.chart-note {
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--faint);
+}
+
+.chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.chart figcaption,
+.sessions h2 {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.chart-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 26px 34px;
+}
+
+/* One column per week, one row per weekday. A cell is a 15px target showing a 12px square:
+   its transparent border is the gap between two days. */
+.heat {
+  display: grid;
+  grid-template-columns: 34px;
+  grid-auto-columns: 15px;
+  grid-template-rows: 16px repeat(7, 15px);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.heat-month {
+  grid-row: 1;
+  white-space: nowrap;
+}
+
+.heat-weekday {
+  grid-column: 1;
+  line-height: 15px;
+}
+
+.heat-cell {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: 4.5px;
+  background: var(--hover) padding-box;
+  cursor: pointer;
+}
+
+.heat-cell[data-level="1"] {
+  background-color: var(--heat-1);
+}
+
+.heat-cell[data-level="2"] {
+  background-color: var(--heat-2);
+}
+
+.heat-cell[data-level="3"] {
+  background-color: var(--heat-3);
+}
+
+.heat-cell[data-level="4"] {
+  background-color: var(--heat-4);
+}
+
+.heat-cell:hover,
+.heat-cell[aria-pressed="true"] {
+  outline: 1.5px solid var(--ink);
+  outline-offset: -1.5px;
+}
+
+.heat-legend {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.heat-legend .heat-cell {
+  cursor: default;
+}
+
+.heat-legend .heat-cell:first-of-type {
+  margin-left: 5px;
+}
+
+.heat-legend .heat-cell:last-of-type {
+  margin-right: 5px;
+}
+
+/* Bars grow from one baseline; the grid lines and their values sit behind them. */
+.bars {
+  position: relative;
+  height: 112px;
+  margin: 8px 0 0 28px;
+}
+
+.gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--hover);
+}
+
+.gridline:first-child {
+  border-color: var(--line);
+}
+
+.gridline span {
+  position: absolute;
+  right: 100%;
+  margin-right: 7px;
+  transform: translateY(-50%);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.bars-plot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.bar-slot {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 1px;
+}
+
+.bar {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+
+.bar-slot:hover {
+  background: var(--hover);
+}
+
+.bar-slot:hover .bar {
+  filter: brightness(1.2);
+}
+
+.bars-axis {
+  display: flex;
+  margin: 5px 0 0 28px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.bars-axis span {
+  flex: 1;
+  width: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.chart-tip {
+  position: fixed;
+  z-index: 10;
+  transform: translate(-50%, calc(-100% - 7px));
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--sheet);
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(10 20 40 / 0.22);
+}
+
+.chart-tip strong {
+  margin-right: 7px;
+}
+
+.sessions-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.sessions .chart-note {
+  max-width: 68ch;
+  margin-bottom: 6px;
+}
+
+.sessions h3 {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+}
+
+.session {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+summary.session {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.session::-webkit-details-marker {
+  display: none;
+}
+
+summary.session::after {
+  content: "Show";
+  color: var(--accent);
+}
+
+details[open] > summary.session::after {
+  content: "Hide";
+}
+
+.sessions details > ul {
+  margin: 0 0 6px 5px;
+  padding-left: 11px;
+  border-left: 2px solid var(--line);
+}
+
+.session-time {
+  flex: none;
+  width: 94px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.sessions details > ul .session-time {
+  width: 76px; /* 94px less the indent, so the titles line up with those outside */
+}
+
+.session .link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.session-projects {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.sessions > .link {
+  margin-top: 12px;
 }
 
 /* ---------- toast ---------- */

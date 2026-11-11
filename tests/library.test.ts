@@ -144,4 +144,35 @@ describe("library on disk", () => {
     expect(lib.prompts.every((p) => p.usedAt === now.toISOString())).toBe(true);
     expect(lib.prompts.find((p) => p.body === "Premier")!.fileName).toMatch(/^2026-11-11 \d{4} premier\.txt$/);
   });
+
+  it("marks imported prompts, and keeps the mark when they are used, moved, deleted and restored", async () => {
+    const [old] = await importPrompts(fs, ROOT, [{ project: "", items: [{ body: "Un vieux prompt", order: 0 }] }], { markUsed: false, now: at });
+    const written = await createPrompt(fs, ROOT, INBOX, "Écrit ici", { created: at, named: true });
+    expect([old.imported, written.imported]).toEqual([true, false]);
+    let moved = await setUsed(fs, ROOT, old, "2026-11-12T08:00:00.000Z");
+    moved = await movePrompt(fs, ROOT, moved, "Site web");
+    moved = await restorePrompt(fs, ROOT, await trashPrompt(fs, ROOT, moved));
+    expect(await meta("Site web")).toEqual({
+      [moved.fileName]: { created: old.created, usedAt: "2026-11-12T08:00:00.000Z", imported: true },
+    });
+    expect(await meta(INBOX)).toEqual({ [written.fileName]: { created: at.toISOString(), usedAt: null } });
+    const lib = await scanLibrary(fs, ROOT);
+    expect(lib.prompts.map((p) => [p.body, p.imported]).sort()).toEqual([
+      ["Un vieux prompt", true],
+      ["Écrit ici", false],
+    ]);
+  });
+
+  it("reads the writing time from the file name when the sidecar has lost it", async () => {
+    const copied = Date.UTC(2027, 0, 1); // what a copy or a sync tool leaves as the file's own date
+    fs = createMemoryFs(() => copied);
+    const p = await createPrompt(fs, ROOT, INBOX, "Un prompt", { created: at, named: true });
+    await fs.remove(`${ROOT}/${INBOX}/${META_FILE}`);
+    await fs.writeTextFile(`${ROOT}/${INBOX}/sans date.txt`, "Un autre");
+    const created = Object.fromEntries((await scanLibrary(fs, ROOT)).prompts.map((x) => [x.fileName, x.created]));
+    expect(created).toEqual({
+      [p.fileName]: at.toISOString(),
+      "sans date.txt": new Date(copied).toISOString(),
+    });
+  });
 });

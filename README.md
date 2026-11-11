@@ -17,7 +17,7 @@ npm run tauri build    # build Promptolog.app / the .dmg into src-tauri/target/r
 Other commands:
 
 ```sh
-npm test               # unit tests (library, search, grouping, Ollama client)
+npm test               # unit tests (library, search, grouping, activity, Ollama client)
 npm run dev            # UI only, in a browser, with an in-memory demo library
 npm run build          # type-check and build the front end
 ```
@@ -32,6 +32,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Search.** `⌘K` (or `⌘⇧F`) searches every project at once, ignoring case and accents.
 - **Already written?** While you write, the footer points to earlier prompts that share most of their vocabulary.
+- **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart. It covers what the list shows, everything or one project. Imported prompts are not counted, since nobody knows when they were written.
 - **Import.** Paste the content of one or several editor tabs. It is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing.
 - **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and the editor offers "Improve with Ollama". Nothing is sent outside the machine.
 
@@ -44,14 +45,14 @@ By default `~/Promptolog` (change it from the sidebar). The folder must be insid
   Inbox/
   My project/
     2026-11-11 1524 first words of the prompt.txt   <- the prompt, nothing else
-    _promptolog.json                                <- created / used dates, per file name
+    _promptolog.json                                <- first-written / used dates, per file name
   _trash/                                           <- deleted prompts
 ```
 
 - A prompt file contains only the prompt text. `.txt` and `.md` files you drop into a project folder show up as prompts.
 - A new file is first named with its timestamp, then renamed once after its first line when you leave the prompt. Later edits do not rename it.
 - "Delete" moves the file to `_trash/`. The app never erases a prompt that has text.
-- If you rename a file outside the app, its used/created dates are lost (the prompt shows as "to use").
+- If you rename a file outside the app, its used date is lost (the prompt shows as "to use"). The date it was written is read back from the timestamp at the start of the file name, so keep that part.
 
 Sync and backup: put the folder in iCloud Drive or Dropbox, or make it a Git repository. The app re-reads the folder each time its window regains focus.
 
@@ -65,12 +66,13 @@ src/
     search.ts      search, highlighting, "similar prompt" detection
     keywords.ts    keyword and URL extraction (French + English stop words)
     grouping.ts    offline project suggestions for the import (TF-IDF + clustering)
+    activity.ts    writing activity: prompts per day, hour and weekday, work sessions
     ollama.ts      optional local Ollama client: list models, improve, group
     platform.ts    everything Tauri-specific (clipboard, folder picker, hotkey, HTTP)
     fs/            file-system adapters: Tauri plugin, and in-memory for tests and browser preview
   useLibrary.ts    React state + actions, with a queue so disk operations never overlap
   useOllama.ts     detects Ollama and remembers the chosen model
-  components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, ImportDialog
+  components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, Activity, ImportDialog
 src-tauri/
   src/lib.rs               registers the plugins; no other Rust code
   capabilities/*.json      what the window is allowed to do (files under $HOME, clipboard write,
@@ -83,6 +85,7 @@ Things you may want to change:
 
 - Global hotkey: `QUICK_CAPTURE_SHORTCUT` in `src/lib/platform.ts`.
 - Grouping sensitivity: `DEFAULT_THRESHOLD` in `src/lib/grouping.ts`.
+- How long a pause ends a work session: `SESSION_GAP_MINUTES` in `src/lib/activity.ts`.
 - Ollama prompts: `IMPROVE_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
 
 ## Known limits of this first version

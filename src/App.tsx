@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Activity } from "./components/Activity";
 import { EditorPane } from "./components/EditorPane";
 import { ImportDialog } from "./components/ImportDialog";
 import { PromptList } from "./components/PromptList";
@@ -16,6 +17,8 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: "all" });
   const [query, setQuery] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  // The activity page takes the place of the editor while no prompt is open.
+  const [activityOpen, setActivityOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const scratchRef = useRef<HTMLTextAreaElement>(null);
 
@@ -32,6 +35,9 @@ export default function App() {
   }, [lib.prompts, query, searching, currentView.kind, currentView.kind === "project" ? currentView.name : ""]);
 
   const selected = lib.prompts.find((p) => p.uid === api.selectedUid) ?? null;
+  useEffect(() => {
+    if (api.selectedUid) setActivityOpen(false);
+  }, [api.selectedUid]);
   const deferredPrompts = useDeferredValue(lib.prompts);
   const deferredSelected = useDeferredValue(selected);
   const similar = useMemo(
@@ -152,6 +158,11 @@ export default function App() {
           setView(v);
         }}
         onAddProject={api.addProject}
+        activity={activityOpen && !selected}
+        onActivity={() => {
+          api.select(null);
+          setActivityOpen(!activityOpen || !!selected);
+        }}
         root={api.root}
         onChangeRoot={pickFolder}
         onImport={() => {
@@ -195,6 +206,15 @@ export default function App() {
             onDelete={() => void api.remove(selected.uid)}
             onOpen={(uid) => api.select(uid)}
             onCopyText={(text) => void copyText(text).then(() => api.notify("Suggestion copied."))}
+          />
+        ) : activityOpen ? (
+          <Activity
+            prompts={lib.prompts}
+            view={currentView}
+            onOpen={(uid) => {
+              setQuery("");
+              api.select(uid);
+            }}
           />
         ) : lib.prompts.length === 0 ? (
           <div className="welcome">

@@ -34,14 +34,15 @@ npx vitest                               # watch mode
 Layers, bottom to top:
 
 1. `src/lib/fs/`: `FsAdapter`, a small file-system interface with two implementations, `tauriFs` (real disk) and `createMemoryFs()` (tests and browser preview). A new method must be added to both, plus the matching `fs:allow-*` permission.
-2. `src/lib/library.ts`: stateless functions `(fs, root, …)` for every on-disk operation. Together with `text.ts`, `search.ts`, `keywords.ts`, `grouping.ts` and `ollama.ts`, it has no Tauri, DOM or React imports. Keep it that way: it is what lets the tests run in Node against the memory adapter.
+2. `src/lib/library.ts`: stateless functions `(fs, root, …)` for every on-disk operation. Together with `text.ts`, `search.ts`, `keywords.ts`, `grouping.ts`, `activity.ts` and `ollama.ts`, it has no Tauri, DOM or React imports. Keep it that way: it is what lets the tests run in Node against the memory adapter.
 3. `src/lib/platform.ts`: the only module, with `fs/tauriFs.ts`, that imports `@tauri-apps/*`. Each function branches on `inTauri` and falls back to a web API or a no-op, which keeps `npm run dev` working in a plain browser. It also owns the localStorage-backed settings (library root, Ollama model, scratchpad draft).
 4. `src/useLibrary.ts`: the one stateful hook, holding the library and every action the UI can take on it. `src/useOllama.ts` detects the local server.
 5. `src/App.tsx` and `src/components/`: receive data and callbacks from the hooks. `App` owns the view, the search query and the global shortcuts.
 
 ### On-disk invariants (`library.ts`)
 
-- A prompt file holds the prompt text and nothing else: never add front matter or metadata to it. Created and used dates live in a per-folder sidecar, `_promptolog.json`, keyed by NFC-normalised file name.
+- A prompt file holds the prompt text and nothing else: never add front matter or metadata to it. Created and used dates live in a per-folder sidecar, `_promptolog.json`, keyed by NFC-normalised file name. Sidecar entries are built by `entryOf`: a new per-prompt field goes there, or it is lost on move, restore and rename.
+- `created` is the moment a prompt was first written and never changes afterwards; the activity figures are built on it. An import cannot know it, so it stores the import date with `imported: true`, and `activity.ts` leaves those prompts out. When the sidecar has no entry, the scan reads the date from the timestamp in the file name before falling back to the file's own dates.
 - Any operation that creates, renames, moves or removes a prompt file must also update the sidecar(s) through `updateMeta`, a per-folder read-modify-write queue.
 - Names starting with `.` or `_` are invisible to the scan (`_trash/`, `_promptolog.json`, `.git`). Only `.txt` and `.md` files are prompts.
 - The app never erases a prompt that has text. "Delete" is `trashPrompt`, a move to `_trash/<project>/`; `fs.remove` is called only by `discardIfEmpty`.
@@ -67,6 +68,7 @@ Layers, bottom to top:
 - File access is scoped to `$HOME/**` in `capabilities/default.json`, which is why the library folder must be inside the home folder.
 - Both import groupers, `suggestGroups` (offline TF-IDF and clustering) and `groupWithOllama`, return `SuggestedGroup[]` (indexes into the pasted texts), so `ImportDialog` treats them the same way.
 - `TextEditor` (CodeMirror 6) is mounted once per prompt through `key={prompt.uid}`. Changes that do not come from typing are dispatched with the `fromOutside` annotation so they are not reported back as edits.
+- The Activity page (`components/Activity.tsx`) takes the place of the editor while no prompt is selected, and is scoped by the list's `View`. Its figures come from `activity.ts`, in local time. The charts are plain HTML and CSS, with no chart library; the calendar shades `--heat-1` to `--heat-4` are fixed values in each colour scheme, not computed.
 - Search is the hand-written substring matcher in `search.ts`. `minisearch` is listed in `package.json` but nothing imports it.
 - Stop words and stemming in `keywords.ts` cover French and English, and the test fixtures are French prompts. Keep both languages working when touching search, similarity or grouping.
 - Styling is one file, `src/styles.css`, built on the CSS variables at its top with a `prefers-color-scheme: dark` override. There is no CSS framework.

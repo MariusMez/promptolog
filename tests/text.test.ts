@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { cleanProjectName, fold, isProvisionalName, previewOf, slugOf, splitPrompts, stamp, titleOf, uniqueName } from "../src/lib/text";
+import {
+  cleanProjectName,
+  dateTime,
+  fold,
+  isProvisionalName,
+  previewOf,
+  shortDate,
+  slugOf,
+  splitPrompts,
+  stamp,
+  stampOf,
+  titleOf,
+  uniqueName,
+} from "../src/lib/text";
 
 describe("text helpers", () => {
   it("folds case and accents", () => {
@@ -44,6 +57,25 @@ describe("text helpers", () => {
     expect(isProvisionalName("2026-11-11 1524 (2).txt")).toBe(true);
     expect(isProvisionalName("2026-11-11 1524 export csv.txt")).toBe(false);
     expect(isProvisionalName("notes.txt")).toBe(false);
+  });
+
+  it("reads the timestamp back from a file name", () => {
+    expect(stampOf("2026-11-11 1504 export csv.txt")).toEqual(new Date(2026, 10, 11, 15, 4));
+    expect(stampOf("2026-11-11 1504 (2).txt")).toEqual(new Date(2026, 10, 11, 15, 4));
+    expect(stampOf("2026-13-45 9999 pas une date.txt")).toBeNull();
+    expect(stampOf("2026-11-11 15045 cinq chiffres.txt")).toBeNull();
+    expect(stampOf("notes.txt")).toBeNull();
+  });
+
+  it("writes a date with or without the time of day", () => {
+    const now = new Date(2026, 10, 11, 18, 0);
+    const iso = (...args: [number, number, number, number, number]) => new Date(...args).toISOString();
+    expect(shortDate(iso(2026, 10, 11, 9, 5), now)).toBe("Today 09:05");
+    expect(shortDate(iso(2026, 10, 10, 9, 5), now)).toBe("Yesterday");
+    expect(dateTime(iso(2026, 10, 11, 9, 5), now)).toBe("Today 09:05");
+    expect(dateTime(iso(2026, 10, 10, 9, 5), now)).toBe("Yesterday 09:05");
+    expect(dateTime(iso(2025, 2, 3, 23, 59), now)).toMatch(/2025.* 23:59$/);
+    expect(dateTime("pas une date", now)).toBe("");
   });
 
   it("cleans project names", () => {

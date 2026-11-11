@@ -58,6 +58,18 @@ export function stamp(date: Date): string {
   );
 }
 
+/** The moment `stamp` wrote at the start of a file name, or null when the name does not start with one. */
+export function stampOf(fileName: string): Date | null {
+  const found = /^(\d{4})-(\d{2})-(\d{2}) (\d{2})(\d{2})(?!\d)/.exec(fileName);
+  if (!found) return null;
+  const [year, month, day, hours, minutes] = found.slice(1).map(Number);
+  const date = new Date(year, month - 1, day, hours, minutes);
+  return stamp(date) === found[0] ? date : null; // "2026-13-45 9999" looks like a stamp but is not a date
+}
+
+/** `15:24` – local time. */
+export const clock = (date: Date) => `${two(date.getHours())}:${two(date.getMinutes())}`;
+
 /** Characters that are unsafe in file or folder names on macOS, Windows or Linux. */
 const UNSAFE = /[\\/:*?"<>|\u0000-\u001f]/g;
 
@@ -108,13 +120,12 @@ export function uniqueName(name: string, taken: Iterable<string>): string {
   }
 }
 
-/** "Today 15:24", "Yesterday", "9 Nov", "9 Nov 2025". */
-export function shortDate(iso: string, now = new Date()): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+/** "Today", "Yesterday", "9 Nov", "9 Nov 2025". */
+function dayLabel(date: Date, now: Date): string {
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  if (days === 0) return `Today ${two(date.getHours())}:${two(date.getMinutes())}`;
+  if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
   const sameYear = date.getFullYear() === now.getFullYear();
   return date.toLocaleDateString(undefined, {
@@ -122,4 +133,18 @@ export function shortDate(iso: string, now = new Date()): string {
     month: "short",
     ...(sameYear ? {} : { year: "numeric" }),
   });
+}
+
+/** "Today 15:24", "Yesterday", "9 Nov", "9 Nov 2025". */
+export function shortDate(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return startOfDay(date) === startOfDay(now) ? `Today ${clock(date)}` : dayLabel(date, now);
+}
+
+/** The same with the time of day whatever the date: "Yesterday 15:24", "9 Nov 2025 15:24". */
+export function dateTime(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${dayLabel(date, now)} ${clock(date)}`;
 }

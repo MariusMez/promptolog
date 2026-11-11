@@ -9,13 +9,17 @@ interface Props {
   searching: boolean;
   onView: (view: View) => void;
   onAddProject: (name: string) => Promise<string>;
+  /** True while the activity page is shown in place of the editor. */
+  activity: boolean;
+  onActivity: () => void;
   root: string;
   onChangeRoot: () => void;
   onImport: () => void;
   ollama: OllamaApi;
 }
 
-export function Sidebar({ lib, view, searching, onView, onAddProject, root, onChangeRoot, onImport, ollama }: Props) {
+export function Sidebar(props: Props) {
+  const { lib, view, searching, onView, onAddProject, root, onChangeRoot, onImport, ollama } = props;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
@@ -86,6 +90,9 @@ export function Sidebar({ lib, view, searching, onView, onAddProject, root, onCh
       )}
 
       <div className="sidebar-foot">
+        <button className="nav-item quiet" aria-pressed={props.activity} onClick={props.onActivity}>
+          Activity
+        </button>
         <button className="nav-item quiet" onClick={onImport}>
           Import prompts
         </button>

@@ -5,14 +5,14 @@
  *     Inbox/                      prompts not filed yet
  *     <Project name>/             one folder per project
  *       2026-11-11 1524 first words of the prompt.txt
- *       _promptolog.json          created / used dates, keyed by file name
+ *       _promptolog.json          created / used dates and the "imported" mark, keyed by file name
  *     _trash/                     deleted prompts, kept until you empty it
  *
  * A prompt file contains the prompt text and nothing else.
  * Every function here is stateless: it takes the file-system adapter and the root path.
  */
 import { joinPath, type FsAdapter } from "./fs/types";
-import { cleanProjectName, fold, isProvisionalName, slugOf, stamp, uniqueName } from "./text";
+import { cleanProjectName, fold, isProvisionalName, slugOf, stamp, stampOf, uniqueName } from "./text";
 import { INBOX, type Library, type Prompt } from "./types";
 
 export const META_FILE = "_promptolog.json";
@@ -24,8 +24,17 @@ const isHidden = (name: string) => name.startsWith(".") || name.startsWith("_");
 interface MetaEntry {
   created?: string;
   usedAt?: string | null;
+  /** Present (true) only for imported prompts: `created` is then the date of the import. */
+  imported?: boolean;
 }
 type MetaMap = Record<string, MetaEntry>;
+
+/** What the sidecar keeps about a prompt. */
+const entryOf = (prompt: Pick<Prompt, "created" | "usedAt" | "imported">): MetaEntry => ({
+  created: prompt.created,
+  usedAt: prompt.usedAt,
+  ...(prompt.imported ? { imported: true } : {}),
+});
 
 /** File names are compared in NFC so that names survive sync tools that re-encode accents. */
 const key = (fileName: string) => fileName.normalize("NFC");
@@ -130,7 +139,10 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
         project,
         fileName,
         body: body.replace(/\r\n?/g, "\n"),
-        created: entry.created ?? new Date(info.birthtime ?? mtime).toISOString(),
+        // Without a sidecar entry, the time in the file name is a better witness than the file system:
+        // a sync tool or a copy resets the file's own dates.
+        created: entry.created ?? (stampOf(fileName) ?? new Date(info.birthtime ?? mtime)).toISOString(),
+        imported: entry.imported === true,
         updated: new Date(mtime).toISOString(),
         usedAt: entry.usedAt ?? null,
       };
@@ -147,6 +159,8 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
 export interface NewPromptOptions {
   created?: Date;
   usedAt?: string | null;
+  /** The text was written elsewhere, at a time nobody recorded (imports). */
+  imported?: boolean;
   /** Name the file after its first line right away (imports). Otherwise it gets a timestamp name first. */
   named?: boolean;
 }
@@ -160,25 +174,28 @@ export async function createPrompt(
 ): Promise<Prompt> {
   const created = options.created ?? new Date();
   const usedAt = options.usedAt ?? null;
+  const imported = options.imported ?? false;
   const dir = joinPath(root, project);
   await fs.mkdir(dir);
   const taken = (await fs.readDir(dir)).map((e) => e.name);
   const slug = options.named ? slugOf(body) : "";
   const fileName = uniqueName(`${stamp(created)}${slug ? " " + slug : ""}.txt`, taken);
   await fs.writeTextFile(joinPath(dir, fileName), body);
-  await updateMeta(fs, dir, (meta) => {
-    meta[key(fileName)] = { created: created.toISOString(), usedAt };
-  });
-  return {
+  const prompt: Prompt = {
     uid: nextUid(),
     id: `${project}/${fileName}`,
     project,
     fileName,
     body,
     created: created.toISOString(),
+    imported,
     updated: created.toISOString(),
     usedAt,
   };
+  await updateMeta(fs, dir, (meta) => {
+    meta[key(fileName)] = entryOf(prompt);
+  });
+  return prompt;
 }
 
 export async function savePrompt(fs: FsAdapter, root: string, prompt: Prompt, body: string): Promise<Prompt> {
@@ -201,7 +218,7 @@ export async function finalizeName(fs: FsAdapter, root: string, prompt: Prompt):
   await updateMeta(fs, dir, (meta) => {
     const entry = meta[key(prompt.fileName)];
     delete meta[key(prompt.fileName)];
-    meta[key(fileName)] = entry ?? { created: prompt.created, usedAt: prompt.usedAt };
+    meta[key(fileName)] = entry ?? entryOf(prompt);
   });
   return { ...prompt, fileName, id: `${prompt.project}/${fileName}` };
 }
@@ -219,7 +236,7 @@ export async function discardIfEmpty(fs: FsAdapter, root: string, prompt: Prompt
 
 export async function setUsed(fs: FsAdapter, root: string, prompt: Prompt, usedAt: string | null): Promise<Prompt> {
   await updateMeta(fs, joinPath(root, prompt.project), (meta) => {
-    meta[key(prompt.fileName)] = { created: prompt.created, ...meta[key(prompt.fileName)], usedAt };
+    meta[key(prompt.fileName)] = { ...entryOf(prompt), ...meta[key(prompt.fileName)], usedAt };
   });
   return { ...prompt, usedAt };
 }
@@ -238,7 +255,7 @@ export async function movePrompt(fs: FsAdapter, root: string, prompt: Prompt, to
     delete meta[key(prompt.fileName)];
   });
   await updateMeta(fs, to, (meta) => {
-    meta[key(fileName)] = { created: prompt.created, usedAt: prompt.usedAt };
+    meta[key(fileName)] = entryOf(prompt);
   });
   return { ...prompt, project: toProject, fileName, id: `${toProject}/${fileName}` };
 }
@@ -275,7 +292,7 @@ export async function restorePrompt(fs: FsAdapter, root: string, trashed: Trashe
   );
   await fs.rename(joinPath(root, trashed.trashPath), joinPath(dir, fileName));
   await updateMeta(fs, dir, (meta) => {
-    meta[key(fileName)] = { created: prompt.created, usedAt: prompt.usedAt };
+    meta[key(fileName)] = entryOf(prompt);
   });
   return { ...prompt, fileName, id: `${prompt.project}/${fileName}` };
 }
@@ -318,6 +335,7 @@ export interface ImportGroup {
 /**
  * Create one prompt per pasted text, in the given projects.
  * The last prompt of the paste becomes the newest, as it was in the source.
+ * Their dates are those of the import, so they are marked `imported` and stay out of the activity figures.
  */
 export async function importPrompts(
   fs: FsAdapter,
@@ -336,6 +354,7 @@ export async function importPrompts(
         await createPrompt(fs, root, project, item.body, {
           created: new Date(base + item.order * 1000),
           usedAt: options.markUsed ? now.toISOString() : null,
+          imported: true,
           named: true,
         }),
       );

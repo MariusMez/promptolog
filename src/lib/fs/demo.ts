@@ -11,6 +11,10 @@ export async function createDemoFs() {
   const root = "/Promptolog";
   const day = 86_400_000;
   const now = Date.now();
+  const today = new Date(now);
+  /** A clock time some days back, as a number of days ago. */
+  const on = (daysAgo: number, hours: number, minutes: number) =>
+    (now - new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo, hours, minutes).getTime()) / day;
   const seed: [project: string, daysAgo: number, used: boolean, body: string][] = [
     ["Facturo", 0.02, false, "Sur la page https://app.facturo.example/invoices/1842 le total TTC n'est pas recalculé quand je change le taux de TVA d'une ligne.\n\nCorrige le calcul et ajoute un test qui couvre le changement de taux."],
     ["Facturo", 0.2, false, "J'aimerais un export CSV des factures filtrées par client et par période, avec le montant HT, la TVA et le total TTC."],
@@ -23,6 +27,19 @@ export async function createDemoFs() {
     ["Application recettes", 12, true, "L'écran d'accueil de l'application de recettes doit proposer les recettes de saison et celles ajoutées en favoris."],
     [INBOX, 0.5, false, "Idée : un script qui résume chaque matin les tickets ouverts la veille."],
     [INBOX, 0.1, false, "Il faudrait un export CSV des factures par client, filtré par période, avec le montant HT et le total TTC, téléchargeable depuis la liste."],
+    // Older history, written in sittings at different times of day: this is what the activity page has to show.
+    ["Facturo", on(2, 9, 40), true, "Ajoute un filtre par statut (brouillon, envoyée, payée) au-dessus de la liste des factures."],
+    ["Facturo", on(2, 10, 5), true, "Le numéro de facture doit refuser les doublons, avec un message d'erreur sous le champ."],
+    ["Serveurs", on(4, 21, 15), true, "Vérifie que la sauvegarde de la nuit se recharge bien dans une base de test, et préviens-moi si la restauration échoue."],
+    ["Facturo", on(6, 11, 20), true, "Envoie un rappel par e-mail quand une facture est en retard de plus de trente jours."],
+    ["Serveurs", on(9, 14, 10), true, "Documente la procédure de déploiement du nouveau serveur dans le README du dépôt d'infrastructure."],
+    ["Serveurs", on(9, 14, 45), true, "Mets en place la rotation des journaux applicatifs sur les serveurs, avec trente jours de rétention."],
+    ["Application recettes", on(12, 8, 30), true, "Ajoute un minuteur par étape dans l'écran de préparation d'une recette."],
+    ["Application recettes", on(23, 10, 0), true, "Propose un schéma de base de données pour les recettes, les ingrédients et les listes de courses."],
+    ["Application recettes", on(23, 10, 25), true, "Écris les migrations correspondantes, avec quelques recettes d'exemple pour les tests."],
+    ["Application recettes", on(23, 11, 10), true, "Permets de partager une recette avec ses ingrédients sous forme de liste de courses."],
+    ["Facturo", on(31, 15, 30), true, "Refais le tableau de bord : chiffre d'affaires du mois, factures en retard et dernières factures payées."],
+    ["Facturo", on(31, 16, 15), true, "Sur le tableau de bord, ajoute une courbe du chiffre d'affaires mois par mois sur un an."],
   ];
   for (const [project, daysAgo, used, body] of seed) {
     const created = new Date(now - daysAgo * day);
