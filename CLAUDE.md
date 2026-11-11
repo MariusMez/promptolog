@@ -29,7 +29,7 @@ npx vitest                               # watch mode
 
 ## Architecture
 
-**All logic is in the TypeScript front end.** `src-tauri/src/lib.rs` only registers plugins (fs, dialog, clipboard, global-shortcut, http); there are no custom Tauri commands. A new native ability needs four coordinated edits: the crate in `src-tauri/Cargo.toml`, `.plugin(...)` in `lib.rs`, a permission in `src-tauri/capabilities/*.json`, and the npm package wrapped in `src/lib/platform.ts`.
+**All logic is in the TypeScript front end.** `src-tauri/src/lib.rs` registers plugins (fs, dialog, clipboard, global-shortcut, http) and handles one run event, the Dock click on macOS; there are no custom Tauri commands. A new native ability needs four coordinated edits: the crate in `src-tauri/Cargo.toml`, `.plugin(...)` in `lib.rs`, a permission in `src-tauri/capabilities/*.json`, and the npm package wrapped in `src/lib/platform.ts`.
 
 Layers, bottom to top:
 
@@ -70,6 +70,7 @@ Layers, bottom to top:
 - `TextEditor` (CodeMirror 6) is mounted once per prompt through `key={prompt.uid}`. Changes that do not come from typing are dispatched with the `fromOutside` annotation so they are not reported back as edits.
 - The Activity page (`components/Activity.tsx`) takes the place of the editor while no prompt is selected, and is scoped by the list's `View`. Its figures come from `activity.ts`, in local time. The charts are plain HTML and CSS, with no chart library; the calendar shades `--heat-1` to `--heat-4` are fixed values in each colour scheme, not computed.
 - Native menus are built from the front end, in `platform.ts`, with `@tauri-apps/api/menu` and `@tauri-apps/api/tray`: no Rust code. "Settings…" is inserted in the default application menu on macOS only (`onSettingsMenu`). The menu bar icon (`setTray`) needs the `tray-icon` feature of the `tauri` crate; it is looked up by id before being created, because it outlives a page reload, and its menu is replaced as a whole each time `lib/tray.ts` lists different prompts. Neither can be seen in the browser preview: check them in `npm run tauri dev`.
+- Closing the window hides it (`hideWhenClosed` in `platform.ts`, which needs `core:window:allow-hide`): the app stays in the menu bar. It only does so when the menu bar icon exists, so the window is never hidden with no way back. The window comes back through `bringToFront` (icon menu, global shortcut) or, on macOS, a Dock click, which only Rust sees (`RunEvent::Reopen` in `lib.rs`). Quitting is ⌘Q, or `closeApp`, which destroys the window: the app ends with its last window.
 - The modal windows (`SettingsDialog`, `CaptureDialog`, `ConfirmDialog`) are native `<dialog>` elements opened through `components/Modal.tsx`; `ImportDialog` predates it and has its own backdrop. `CaptureDialog` edits the same note as the scratchpad under the list, which is why that text is state of `App`. The global shortcut and the menu bar icon open it; in the browser preview, Ctrl+Alt+N does while the page has the focus.
 - Search is the hand-written substring matcher in `search.ts`. `minisearch` is listed in `package.json` but nothing imports it.
 - Stop words and stemming in `keywords.ts` cover French and English, and the test fixtures are French prompts. Keep both languages working when touching search, similarity or grouping.

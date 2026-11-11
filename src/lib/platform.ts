@@ -118,11 +118,20 @@ export async function onQuickCapture(handler: () => void): Promise<() => void> {
   }
 }
 
-/** Run `handler` (e.g. save pending edits) before the window closes. */
-export async function beforeWindowCloses(handler: () => Promise<void>): Promise<() => void> {
+/**
+ * Closing the window only hides it: the app stays in the menu bar, whose icon opens the window again.
+ * `beforeHiding` (saving pending edits) runs first. Without the icon the window closes, which quits the app.
+ */
+export async function hideWhenClosed(beforeHiding: () => Promise<void>): Promise<() => void> {
   if (!inTauri) return () => {};
-  return getCurrentWindow().onCloseRequested(async () => {
-    await handler().catch(() => {});
+  const win = getCurrentWindow();
+  return win.onCloseRequested(async (event) => {
+    await beforeHiding().catch(() => {});
+    const icon = await TrayIcon.getById(TRAY_ID).catch(() => null);
+    if (!icon) return; // nothing to come back from
+    event.preventDefault();
+    // A window that can be neither hidden nor closed would be a trap: close it if hiding fails.
+    await win.hide().catch(() => win.destroy());
   });
 }
 
@@ -163,7 +172,7 @@ export function onSettingsMenu(handler: () => void): () => void {
   };
 }
 
-/** Quit: the app ends when its window is gone. Save what is pending before calling this. */
+/** Quit: the app ends when its window is destroyed (closing it only hides it). Save what is pending before calling this. */
 export async function closeApp(): Promise<void> {
   if (inTauri) await getCurrentWindow().destroy();
 }

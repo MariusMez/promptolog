@@ -8,13 +8,13 @@ import { PromptList } from "./components/PromptList";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import {
-  beforeWindowCloses,
   bringToFront,
   chooseFolder,
   closeApp,
   copyText,
   getScratch,
   getSessionGap,
+  hideWhenClosed,
   inTauri,
   MOD,
   onQuickCapture,
@@ -147,7 +147,7 @@ export default function App() {
     onQuit: () => void api.flush().then(closeApp),
   });
 
-  // Quick capture from any application, and saving before the window closes.
+  // Quick capture from any application, and saving when the window is closed (it is only hidden).
   useEffect(() => {
     let stopped = false;
     const cleanups: (() => void)[] = [];
@@ -155,7 +155,7 @@ export default function App() {
     void onQuickCapture(() => {
       void bringToFront().then(openCapture);
     }).then(keep);
-    void beforeWindowCloses(async () => {
+    void hideWhenClosed(async () => {
       await latest.current.api.flush();
     }).then(keep);
     return () => {

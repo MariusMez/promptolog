@@ -32,7 +32,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Search.** `⌘K` (or `⌘⇧F`) searches every project at once, ignoring case and accents.
 - **Already written?** While you write, the footer points to earlier prompts that share most of their vocabulary.
-- **Menu bar icon.** While the app runs, its icon in the menu bar (the system tray on Windows and Linux) lists the newest prompts to use and those used last: choose one to copy it, from any application. "New prompt…" opens the larger scratchpad box.
+- **Menu bar icon.** While the app runs, its icon in the menu bar (the system tray on Windows and Linux) lists the newest prompts to use and those used last: choose one to copy it, from any application. "New prompt…" opens the larger scratchpad box. Closing the window does not quit the app: it stays in the menu bar, and the icon (or the Dock, on macOS) opens the window again. Quit with `⌘Q` or "Quit Promptolog" in the icon's menu.
 - **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Imported prompts are not counted, since nobody knows when they were written.
 - **Import.** Paste the content of one or several editor tabs. It is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing.
 - **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS: the prompts folder, the pause that ends a work session, the Ollama model.
@@ -80,7 +80,7 @@ src/
   components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, Activity, ImportDialog,
                    and the modal windows built on Modal: SettingsDialog, CaptureDialog, ConfirmDialog
 src-tauri/
-  src/lib.rs               registers the plugins; no other Rust code
+  src/lib.rs               registers the plugins, and shows the window again on a Dock click (macOS)
   capabilities/*.json      what the window is allowed to do (files under $HOME, clipboard write,
                            folder picker, hotkey, menu bar icon, HTTP to 127.0.0.1:11434 only)
   tauri.conf.json          window, CSP, bundle
@@ -98,7 +98,6 @@ Things you may want to change:
 ## Known limits of this first version
 
 - Not yet run on macOS by its author: it was built and exercised on Linux (see the spec in the Claude project for what was tested).
-- Closing the window quits the app, and the menu bar icon goes with it.
 - No file watcher: external changes appear when the window regains focus.
 - The library folder must be inside the home folder.
 - The Ollama features were tested against a stand-in server that mimics the documented API, not against a real model.
