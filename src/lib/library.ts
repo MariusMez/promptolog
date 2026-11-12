@@ -187,7 +187,7 @@ export interface NewPromptOptions {
   usedAt?: string | null;
   /** The text was written elsewhere, at a time nobody recorded (imports). */
   imported?: boolean;
-  /** A reusable prompt from the start. */
+  /** A reusable prompt from the start (a wording that an import found several times). */
   pinned?: boolean;
   /** Name the file after its first line right away (imports). Otherwise it gets a timestamp name first. */
   named?: boolean;
@@ -521,14 +521,18 @@ export async function unmergeProject(
 
 export interface ImportGroup {
   project: string;
-  /** Prompt texts with their position in the original paste, so history keeps its order. */
-  items: { body: string; order: number }[];
+  /**
+   * Prompt texts with their position in the original paste, so history keeps its order.
+   * `pinned` is for a wording the import found several times and that is kept as a reusable prompt.
+   */
+  items: { body: string; order: number; pinned?: boolean }[];
 }
 
 /**
  * Create one prompt per pasted text, in the given projects.
  * The last prompt of the paste becomes the newest, as it was in the source.
  * Their dates are those of the import, so they are marked `imported` and stay out of the activity figures.
+ * A reusable prompt is never marked as used: it is there to be copied again.
  */
 export async function importPrompts(
   fs: FsAdapter,
@@ -546,8 +550,9 @@ export async function importPrompts(
       created.push(
         await createPrompt(fs, root, project, item.body, {
           created: new Date(base + item.order * 1000),
-          usedAt: options.markUsed ? now.toISOString() : null,
+          usedAt: options.markUsed && !item.pinned ? now.toISOString() : null,
           imported: true,
+          pinned: item.pinned,
           named: true,
         }),
       );

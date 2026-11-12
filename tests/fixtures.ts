@@ -17,3 +17,35 @@ export const SAMPLE: { topic: string; text: string }[] = [
   { topic: "blog", text: "Corrige l'article sur la photographie de nuit : le paragraphe sur les réglages de l'appareil photo est confus." },
   { topic: "recettes", text: "Permets de partager une recette avec la liste des ingrédients sous forme de liste de courses." },
 ];
+
+/**
+ * Prompts whose wording comes back, as they are pasted again and again with another address or another subject.
+ * `wording` names the one each prompt is a use of; null for a prompt that is like no other.
+ */
+export const RECURRING: { wording: string | null; text: string }[] = [
+  { wording: "issue", text: "Écris une issue GitHub pour cette demande, avec le contexte et les critères d'acceptation : un export CSV des factures par client." },
+  { wording: "relecture", text: "Repasse sur la page https://vitrine.example/tarifs et corrige les fautes d'orthographe, sans toucher à la mise en page." },
+  { wording: "traite", text: "Traite cette issue : https://github.com/moi/facturo/issues/12" },
+  { wording: "test", text: "Ajoute un test unitaire dans tests/library.test.ts qui couvre le déplacement d'un prompt, puis lance toute la suite." },
+  { wording: "issue", text: "Écris une issue GitHub pour cette demande, avec le contexte et les critères d'acceptation : le total TTC n'est pas recalculé sur https://app.facturo.example/invoices/1842" },
+  { wording: null, text: "Résume ce fil de discussion en cinq points, pour quelqu'un qui n'a pas suivi : la migration de la base." },
+  { wording: "relecture", text: "Repasse sur la page https://vitrine.example/contact et corrige les fautes d'orthographe, sans toucher à la mise en page." },
+  { wording: "write", text: "Write an issue for this request, with acceptance criteria: a dark mode for the settings page." },
+  { wording: "traite", text: "Traite cette issue : https://github.com/moi/recettes/issues/7" },
+  { wording: "test", text: "Ajoute un test unitaire dans tests/search.test.ts qui couvre la recherche sans les accents, puis lance toute la suite." },
+  { wording: "relu", text: "Relis ton dernier message et vérifie que rien n'a été oublié." },
+  { wording: "issue", text: "Écris une issue GitHub pour cette demande, avec le contexte et les critères d'acceptation : un minuteur par étape dans l'écran de préparation." },
+  { wording: "write", text: "Write an issue for this request, with acceptance criteria: the export fails when an invoice has no line." },
+  { wording: "again", text: "Go over this page again and fix the typos: https://docs.example/install" },
+  { wording: "traite", text: "Traite cette issue : https://github.com/moi/facturo/issues/31" },
+  { wording: "relu", text: "Relis ton dernier message et vérifie que rien n'a été oublié." },
+  { wording: null, text: "Résume ce fil de discussion en cinq points, pour quelqu'un qui n'a pas suivi : le choix de l'hébergeur." },
+  { wording: "relecture", text: "Repasse sur la page https://blog.example/2026/photographie-en-hiver et corrige les fautes d'orthographe, sans toucher à la mise en page." },
+  { wording: "again", text: "Go over this page again and fix the typos: https://docs.example/settings/ollama" },
+  { wording: "issue", text: "Écris une issue GitHub pour cette demande, avec le contexte et les critères d'acceptation : la rotation des journaux sur les serveurs." },
+  { wording: "test", text: "Ajoute un test unitaire dans tests/text.test.ts qui couvre les titres trop longs, puis lance toute la suite." },
+  { wording: "write", text: "Write an issue for this request, with acceptance criteria: rate limit the login endpoint." },
+  { wording: "traite", text: "Traite cette issue : #45" },
+  { wording: "relu", text: "Relis ton dernier message et vérifie que rien n'a été oublié." },
+  { wording: "again", text: "Go over this page again and fix the typos: https://docs.example/import" },
+];

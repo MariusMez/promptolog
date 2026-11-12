@@ -78,7 +78,7 @@ export const saveModel = (model: string) => remember(MODEL_KEY, model);
 /** What the Ollama model may think about before answering, saved as the names of those tasks. Nothing at first. */
 export function getThinking(): Thinking {
   const saved = (recall(THINKING_KEY) ?? "").split(",");
-  return { review: saved.includes("review"), improve: saved.includes("improve"), group: saved.includes("group") };
+  return Object.fromEntries(OLLAMA_TASKS.map((task) => [task, saved.includes(task)])) as Thinking;
 }
 export const saveThinking = (thinking: Thinking) => remember(THINKING_KEY, OLLAMA_TASKS.filter((task) => thinking[task]).join(","));
 

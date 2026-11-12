@@ -44,6 +44,7 @@ const THINKING_CHOICES: [OllamaTask, string][] = [
   ["review", "What is missing?"],
   ["improve", "Improve with Ollama"],
   ["group", "Group with Ollama, when importing"],
+  ["tidy", "Tidy with Ollama, when importing"],
 ];
 
 /** The settings of the app, in tabs. Each one applies and is saved as soon as it is changed. */
@@ -135,7 +136,8 @@ export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onS
               </div>
               <p className="setting-note">
                 Optional. With an Ollama server running on this computer, a model can say what is missing from a prompt,
-                suggest a rewrite of it, and group the prompts of an import. Nothing leaves the machine.
+                suggest a rewrite of it, group the prompts of an import, and tidy a wording that the import found in
+                several of them. Nothing leaves the machine.
               </p>
             </section>
 

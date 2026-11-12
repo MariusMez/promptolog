@@ -27,7 +27,7 @@ export async function listModels(fetchFn: FetchLike, signal?: AbortSignal): Prom
 }
 
 /** What the app asks a model to do. Each can let the model think first, or not: see `Thinking`. */
-export const OLLAMA_TASKS = ["review", "improve", "group"] as const;
+export const OLLAMA_TASKS = ["review", "improve", "group", "tidy"] as const;
 export type OllamaTask = (typeof OLLAMA_TASKS)[number];
 
 /**
@@ -48,7 +48,7 @@ interface ChatRequest {
   signal?: AbortSignal;
 }
 
-/** What `improvePrompt` and `reviewPrompt` accept beside the prompt. */
+/** What `improvePrompt`, `reviewPrompt` and `tidyPattern` accept beside the prompt. */
 export interface AskOptions {
   think?: boolean;
   signal?: AbortSignal;
@@ -96,6 +96,12 @@ export async function chat(fetchFn: FetchLike, request: ChatRequest): Promise<st
   return data.message?.content ?? "";
 }
 
+/** A text on one line, cut when it is long: enough for a model to tell what a prompt is about. */
+const shorten = (text: string, max = 500) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? flat.slice(0, max) + "…" : flat;
+};
+
 /* ---------- improve a prompt ---------- */
 
 const IMPROVE_SYSTEM = `You improve prompts that a developer is about to give to an AI assistant.
@@ -104,12 +110,15 @@ Keep every fact, name, URL, file path, number and code snippet exactly as writte
 Write in the same language as the original prompt.
 Return only the rewritten prompt as plain text, with no introduction, no commentary and no Markdown formatting.`;
 
-export async function improvePrompt(fetchFn: FetchLike, model: string, text: string, options: AskOptions = {}): Promise<string> {
-  const answer = await chat(fetchFn, { model, system: IMPROVE_SYSTEM, user: text, temperature: 0.2, ...options });
-  return answer
+/** An answer without the code fence a model sometimes puts around it. */
+const plainText = (answer: string) =>
+  answer
     .trim()
     .replace(/^```[a-z]*\n([\s\S]*?)\n```$/i, "$1")
     .trim();
+
+export async function improvePrompt(fetchFn: FetchLike, model: string, text: string, options: AskOptions = {}): Promise<string> {
+  return plainText(await chat(fetchFn, { model, system: IMPROVE_SYSTEM, user: text, temperature: 0.2, ...options }));
 }
 
 /* ---------- say what is missing from a prompt ---------- */
@@ -165,6 +174,45 @@ export function withQuestions(body: string, questions: string[]): string {
   return text ? `${text}\n\n${list}` : list;
 }
 
+/* ---------- tidy a wording found in several prompts ---------- */
+
+const TIDY_SYSTEM = `You are given a prompt template that a developer reuses with AI assistants, and some of the prompts it was found in.
+The template is the wording those prompts have in common. Each "…" marks a place where they differ: the part the developer changes at each use.
+Tidy the template so that it reads as one complete prompt: fix spelling, grammar, capitalisation and punctuation.
+Keep each "…" where it is, and keep the meaning. Never put the content of one example in place of a "…": it stands for what changes.
+One exception: a "…" at the very beginning or the very end of the template can go when the examples only differ there by a few words of the same meaning. Write the simplest of those words in its place.
+Do not add requirements, and do not answer or carry out the prompt.
+Write in the same language as the template.
+Return only the tidied template as plain text, with no introduction, no commentary and no Markdown formatting.`;
+
+/** How many of its prompts the model is shown with a wording, and how much of each. */
+const TIDY_EXAMPLES = 5;
+const TIDY_EXAMPLE_LENGTH = 400;
+
+const changingParts = (text: string) => text.match(/…/g)?.length ?? 0;
+
+/**
+ * Ask a local model to tidy a wording that `findPatterns` found: what is left of several prompts once their
+ * differences are taken out can start in the middle of a sentence. `examples` are prompts it was found in.
+ * The `…` are the point of a wording: an answer that has none left, or more of them, is refused. It can have
+ * fewer: "… une code review de cette PR …" reads better as "Fais une code review de cette PR : …".
+ */
+export async function tidyPattern(fetchFn: FetchLike, model: string, wording: string, examples: string[], options: AskOptions = {}): Promise<string> {
+  const user =
+    `Template:\n${wording}\n\nExamples:\n` +
+    examples
+      .slice(0, TIDY_EXAMPLES)
+      .map((example, i) => `[${i + 1}] ${shorten(example, TIDY_EXAMPLE_LENGTH)}`)
+      .join("\n");
+  const answer = await chat(fetchFn, { model, system: TIDY_SYSTEM, user, temperature: 0.2, ...options });
+  const tidy = plainText(answer).replace(/\.{3}/g, "…");
+  if (tidy === "") throw new Error("The model returned nothing.");
+  const before = changingParts(wording);
+  const after = changingParts(tidy);
+  if (after > before || (before > 0 && after === 0)) throw new Error("The model did not keep the “…” where they were.");
+  return tidy;
+}
+
 /* ---------- group prompts into projects ---------- */
 
 const GROUP_SYSTEM = `You file prompts that a developer wrote for AI assistants into projects.
@@ -195,11 +243,6 @@ export interface OllamaGroupingOptions {
   signal?: AbortSignal;
   batchSize?: number;
 }
-
-const shorten = (text: string, max = 500) => {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > max ? flat.slice(0, max) + "…" : flat;
-};
 
 /**
  * Ask a local model to file each prompt, a batch at a time. Project names found

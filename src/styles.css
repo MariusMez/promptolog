@@ -1476,7 +1476,8 @@ details[open] > summary.session::after {
 
 .source-map summary,
 .source-secrets summary,
-.source-folder-prompts summary {
+.source-folder-prompts summary,
+.pattern-prompts summary {
   width: fit-content;
   color: var(--muted);
   cursor: pointer;
@@ -1524,7 +1525,8 @@ details[open] > summary.session::after {
 }
 
 .source-secrets ul,
-.source-folder-prompts ul {
+.source-folder-prompts ul,
+.pattern-prompts ul {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1533,7 +1535,8 @@ details[open] > summary.session::after {
 }
 
 .source-secrets li,
-.source-folder-prompts li {
+.source-folder-prompts li,
+.pattern-prompts li {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1825,6 +1828,75 @@ details[open] > summary.session::after {
 
 .group-item .row-title {
   font-weight: 550;
+}
+
+/* The wordings found in several of the pasted prompts, above the suggested projects. */
+.patterns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-heading {
+  margin: 0 0 3px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.patterns + .review-heading {
+  margin: 6px 0 -10px;
+}
+
+.pattern {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sheet);
+}
+
+.pattern.is-kept {
+  border-color: var(--accent);
+}
+
+/* As read, and as edited once it is kept: the text stays where it was when the box is ticked. */
+.pattern-text {
+  max-height: 9em;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: 13px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+textarea.pattern-text {
+  max-height: none;
+  border-color: var(--line);
+  background: var(--list);
+  resize: vertical;
+}
+
+.pattern-foot {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.pattern-foot .spacer {
+  min-width: 0;
+}
+
+.pattern-prompts {
+  min-width: 0;
+  font-size: 12.5px;
 }
 
 .mini {

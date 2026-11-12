@@ -83,7 +83,7 @@ function cosine(a: Doc, b: Doc): number {
 }
 
 /** Average-linkage agglomerative clustering on a similarity matrix. */
-function cluster(sim: Float64Array, n: number, threshold: number): number[][] {
+export function cluster(sim: Float64Array, n: number, threshold: number): number[][] {
   let clusters: number[][] = Array.from({ length: n }, (_, i) => [i]);
   // between[a][b] = average similarity between clusters a and b
   let between: number[][] = Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => sim[a * n + b]));

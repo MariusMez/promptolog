@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { suggestGroups, type SuggestedGroup } from "../lib/grouping";
 import type { ImportGroup } from "../lib/library";
-import { groupWithOllama } from "../lib/ollama";
+import { groupWithOllama, tidyPattern } from "../lib/ollama";
+import { findPatterns } from "../lib/patterns";
 import { httpFetch } from "../lib/platform";
 import type { SourceId } from "../lib/sources/types";
 import { fold, previewOf, splitPrompts, titleOf } from "../lib/text";
-import { INBOX, type Prompt } from "../lib/types";
+import { INBOX, REUSABLE, type Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
 import type { SourcesApi } from "../useSources";
 import { SourcesSettings } from "./SourcesSettings";
@@ -37,13 +38,29 @@ interface Group {
   items: number[];
 }
 
+/** A wording that several of the pasted prompts share, which the import can keep as one more prompt, reusable. */
+interface Recurring {
+  key: number;
+  /** The wording as it was found, with `…` where the prompts differ. */
+  found: string;
+  /** The same, once edited here or tidied by Ollama: the text of the prompt to keep. */
+  text: string;
+  /** The prompts it was found in. */
+  items: number[];
+  keep: boolean;
+}
+
+/** How many of the prompts of a wording are listed when they are asked for: enough to see what changes. */
+const LISTED = 40;
+
 let nextKey = 1;
 const withKeys = (groups: SuggestedGroup[]): Group[] => groups.map((g) => ({ key: nextKey++, name: g.name, items: g.items }));
 
 /**
  * Onboarding and bulk import in two steps:
  * 1. paste text copied from an editor – it is split into prompts on blank lines;
- * 2. review the suggested projects: rename, move prompts, merge, then import.
+ * 2. review the suggested projects: rename, move prompts, merge, then import. Above them, the wordings found
+ *    in several prompts, whatever their project: each can be kept as a reusable prompt, and none is unless ticked.
  *
  * The first step has a second tab for the prompts typed in other AI tools: the "Sources" of Settings, which
  * have a review of their own.
@@ -60,8 +77,15 @@ export function ImportDialog({ projects, prompts, ollama, sources, onImport, onI
   const [problem, setProblem] = useState("");
   const [importing, setImporting] = useState(false);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  const [patterns, setPatterns] = useState<Recurring[]>([]);
+  // The wording that Ollama is tidying, and the one it could not tidy, with the reason.
+  const [tidying, setTidying] = useState<number | null>(null);
+  const [untidied, setUntidied] = useState<{ key: number; reason: string } | null>(null);
   const request = useRef<AbortController | null>(null);
+  const tidyRequest = useRef<AbortController | null>(null);
   const paste = useRef<HTMLTextAreaElement>(null);
+  // The prompts the wordings were looked for in: a way back to the text and forth again keeps what was ticked.
+  const searched = useRef<string[] | null>(null);
 
   const parts = useMemo(() => splitPrompts(text, blankLines), [text, blankLines]);
 
@@ -71,6 +95,7 @@ export function ImportDialog({ projects, prompts, ollama, sources, onImport, onI
     return () => {
       window.removeEventListener("keydown", onKey);
       request.current?.abort();
+      tidyRequest.current?.abort();
     };
   }, [onClose]);
 
@@ -83,6 +108,13 @@ export function ImportDialog({ projects, prompts, ollama, sources, onImport, onI
     setGroups(withKeys(suggestGroups(parts, { existingProjects: projects })));
     setSource("keywords");
     setProblem("");
+    // The wordings do not depend on the grouping: they are looked for once per pasted text.
+    if (searched.current !== parts) {
+      searched.current = parts;
+      tidyRequest.current?.abort();
+      setUntidied(null);
+      setPatterns(findPatterns(parts).map((found) => ({ key: nextKey++, found: found.text, text: found.text, items: found.items, keep: false })));
+    }
     setStep("review");
   };
 
@@ -112,6 +144,27 @@ export function ImportDialog({ projects, prompts, ollama, sources, onImport, onI
 
   const rename = (key: number, name: string) => setGroups((gs) => gs.map((g) => (g.key === key ? { ...g, name } : g)));
 
+  const changePattern = (key: number, change: Partial<Recurring>) =>
+    setPatterns((all) => all.map((pattern) => (pattern.key === key ? { ...pattern, ...change } : pattern)));
+
+  /** Ask the model for a tidier wording. It takes the place of the text, and "Back to the wording found" undoes it. */
+  const tidy = async (pattern: Recurring) => {
+    tidyRequest.current?.abort();
+    const controller = new AbortController();
+    tidyRequest.current = controller;
+    setUntidied(null);
+    setTidying(pattern.key);
+    try {
+      const examples = pattern.items.map((i) => parts[i]);
+      const tidied = await tidyPattern(httpFetch, ollama.model, pattern.text, examples, { think: ollama.thinking.tidy, signal: controller.signal });
+      if (!controller.signal.aborted) changePattern(pattern.key, { text: tidied });
+    } catch (e) {
+      if (!controller.signal.aborted) setUntidied({ key: pattern.key, reason: e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (tidyRequest.current === controller) setTidying(null);
+    }
+  };
+
   /** Move one prompt (or a whole group) into another group; "new" creates one. Empty groups disappear. */
   const moveItems = (items: number[], to: number | "new") =>
     setGroups((gs) => {
@@ -126,13 +179,21 @@ export function ImportDialog({ projects, prompts, ollama, sources, onImport, onI
     });
 
   const projectCount = new Set(groups.map((g) => fold(g.name.trim() || INBOX))).size;
+  const kept = patterns.filter((pattern) => pattern.keep && pattern.text.trim() !== "");
+  // A wording is seldom of one project: the kept ones go to a project of their own, the one that exists under that name if any.
+  const reusableProject = projects.find((p) => fold(p) === fold(REUSABLE)) ?? REUSABLE;
 
   const runImport = async () => {
     setImporting(true);
+    tidyRequest.current?.abort();
     const payload: ImportGroup[] = groups.map((g) => ({
       project: g.name.trim() || INBOX,
       items: g.items.map((i) => ({ body: parts[i], order: i })),
     }));
+    // After the prompts they were found in, which makes them the newest.
+    if (kept.length > 0) {
+      payload.push({ project: reusableProject, items: kept.map((pattern, i) => ({ body: pattern.text.trim(), order: parts.length + i, pinned: true })) });
+    }
     await onImport(payload, markUsed);
     setImporting(false);
     onClose();
@@ -235,6 +296,86 @@ export function ImportDialog({ projects, prompts, ollama, sources, onImport, onI
                   <option key={p} value={p} />
                 ))}
               </datalist>
+              {patterns.length > 0 && (
+                <section className="patterns" aria-labelledby="patterns-title">
+                  <header>
+                    <h3 id="patterns-title" className="review-heading">
+                      Written several times
+                    </h3>
+                    <p className="setting-note">
+                      The same wording comes back in some of these prompts, with … where they differ. Tick one to keep it
+                      as one more prompt, reusable, in the project “{reusableProject}”: copying a reusable prompt does not
+                      mark it as used, and … is for you to replace once it is pasted. The prompts it was found in are
+                      imported all the same.
+                    </p>
+                  </header>
+                  {patterns.map((pattern) => {
+                    const count = pattern.items.length;
+                    return (
+                      <div key={pattern.key} className={"pattern" + (pattern.keep ? " is-kept" : "")}>
+                        {pattern.keep ? (
+                          <textarea
+                            className="pattern-text"
+                            spellCheck={false}
+                            aria-label="Text of the reusable prompt"
+                            rows={Math.min(8, pattern.text.split("\n").length + 1)}
+                            value={pattern.text}
+                            onChange={(e) => changePattern(pattern.key, { text: e.target.value })}
+                          />
+                        ) : (
+                          <p className="pattern-text">{pattern.text}</p>
+                        )}
+                        <div className="pattern-foot">
+                          <label className="check">
+                            <input type="checkbox" checked={pattern.keep} onChange={(e) => changePattern(pattern.key, { keep: e.target.checked })} />
+                            Keep as a reusable prompt
+                          </label>
+                          <span className="count">seen {count.toLocaleString()} times</span>
+                          <span className="spacer" />
+                          {pattern.keep && pattern.text !== pattern.found && tidying !== pattern.key && (
+                            <button className="link" onClick={() => changePattern(pattern.key, { text: pattern.found })}>
+                              Back to the wording found
+                            </button>
+                          )}
+                          {pattern.keep &&
+                            ollama.ready &&
+                            (tidying === pattern.key ? (
+                              <>
+                                <span className="count">Asking {ollama.model}…</span>
+                                <button className="link" onClick={() => tidyRequest.current?.abort()}>
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                className="link"
+                                disabled={tidying !== null || pattern.text.trim() === ""}
+                                title={`Ask ${ollama.model} to make a sentence of this wording. The … stay where they are.`}
+                                onClick={() => void tidy(pattern)}
+                              >
+                                Tidy with Ollama
+                              </button>
+                            ))}
+                        </div>
+                        {untidied?.key === pattern.key && <p className="form-problem">Ollama could not tidy this wording: {untidied.reason}</p>}
+                        <details className="pattern-prompts">
+                          <summary>Show the {count.toLocaleString()} prompts</summary>
+                          <ul>
+                            {pattern.items.slice(0, LISTED).map((i) => (
+                              <li key={i} title={parts[i].slice(0, 600)}>
+                                {titleOf(parts[i], 160)}
+                              </li>
+                            ))}
+                            {count > LISTED && <li className="setting-note">and {(count - LISTED).toLocaleString()} others</li>}
+                          </ul>
+                        </details>
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
+              {/* The projects had no heading while they were alone. */}
+              {patterns.length > 0 && <h3 className="review-heading">Suggested projects</h3>}
               {groups.map((group) => (
                 <section
                   key={group.key}
@@ -327,6 +468,7 @@ export function ImportDialog({ projects, prompts, ollama, sources, onImport, onI
               <button className="btn primary" disabled={importing || !!progress} onClick={runImport}>
                 Import {parts.length} {parts.length === 1 ? "prompt" : "prompts"} into {projectCount}{" "}
                 {projectCount === 1 ? "project" : "projects"}
+                {kept.length > 0 && `, and ${kept.length} reusable ${kept.length === 1 ? "prompt" : "prompts"}`}
               </button>
             </footer>
           </>

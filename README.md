@@ -17,7 +17,7 @@ npm run tauri build    # build Promptolog.app / the .dmg into src-tauri/target/r
 Other commands:
 
 ```sh
-npm test               # unit tests (library, search, grouping, activity, Ollama client, sources)
+npm test               # unit tests (library, search, grouping, patterns, activity, Ollama client, sources)
 npm run dev            # UI only, in a browser, with an in-memory demo library
 npm run build          # type-check and build the front end
 ```
@@ -37,9 +37,9 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **Menu bar icon.** While the app runs, its icon in the menu bar (the system tray on Windows and Linux) lists the reusable prompts, the newest prompts to use and those used last: choose one to copy it, from any application. "New prompt…" opens the larger scratchpad box. Closing the window does not quit the app: it stays in the menu bar, and the icon (or the Dock, on macOS) opens the window again. Quit with `⌘Q` or "Quit Promptolog" in the icon's menu.
 - **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Prompts imported by pasting are not counted, since nobody knows when they were written.
 - **Sources.** Most prompts are typed straight into an AI tool. Settings lists the tools that left a history on this computer (Claude Code, Codex, Gemini CLI), each one off until you turn it on; so does "Import prompts", under "From other tools". "Import now" shows what it found, by folder, with the project each folder goes to, and writes nothing before you confirm. "Keep importing" then brings in what you type there each time the window gets the focus: into the project of its folder, or into the Inbox. These prompts keep the date they were typed, arrive as used, and are counted by the Activity page. A menu above the list shows the prompts of one tool, or only those written here. See [Sources](#sources) for what is read.
-- **Import.** "Import prompts", at the bottom of the sidebar. Paste the content of one or several editor tabs: it is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing. The second tab, "From other tools", holds the sources, the same as in Settings.
-- **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS. Three tabs: General (the prompts folder, the pause that ends a work session), Ollama (the model, and which of its three actions may let that model think before it answers) and Sources.
-- **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and the editor footer offers two actions. "What is missing?" lists three to five questions, in the language of the prompt, about what an AI would have to guess; "Add to my prompt" puts them under your text for you to answer in your own words, and `⌘Z` removes them. "Improve with Ollama" suggests a rewrite instead. Neither changes your text until you accept. Nothing is sent outside the machine.
+- **Import.** "Import prompts", at the bottom of the sidebar. Paste the content of one or several editor tabs: it is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing. When a wording comes back in three prompts or more, with another address or another subject each time, the review lists it under "Written several times", with `…` where the prompts differ: tick "Keep as a reusable prompt", correct the text if needed, and the import adds it as one more prompt, reusable, in the project "Reusable". Nothing is added unless ticked, and the prompts the wording was found in are imported as usual. The second tab, "From other tools", holds the sources, the same as in Settings.
+- **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS. Three tabs: General (the prompts folder, the pause that ends a work session), Ollama (the model, and which of its four actions may let that model think before it answers) and Sources.
+- **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and to tidy a wording you keep as a reusable prompt ("… met a jour la doc …" becomes "Mets à jour la doc …"), and the editor footer offers two actions. "What is missing?" lists three to five questions, in the language of the prompt, about what an AI would have to guess; "Add to my prompt" puts them under your text for you to answer in your own words, and `⌘Z` removes them. "Improve with Ollama" suggests a rewrite instead. Neither changes your text until you accept. Nothing is sent outside the machine.
 
 ## Where the data lives
 
@@ -98,9 +98,10 @@ src/
     search.ts      search, highlighting, "similar prompt" detection
     keywords.ts    keyword and URL extraction (French + English stop words)
     grouping.ts    offline project suggestions for the import (TF-IDF + clustering)
+    patterns.ts    offline search, in an import, for a wording that comes back in several prompts
     activity.ts    writing activity: prompts per day, hour and weekday, work sessions
     tray.ts        which prompts the menu bar icon lists
-    ollama.ts      optional local Ollama client: list models, improve, review, group
+    ollama.ts      optional local Ollama client: list models, improve, review, group, tidy
     sources/       prompts typed in other tools: one reader per tool (claudeCode, codex, geminiCli),
                    what is left out (noise), folder to project (folders), what an import takes (plan), settings
     platform.ts    everything Tauri-specific (clipboard, folder picker, hotkey, menus, menu bar icon, HTTP)
@@ -128,7 +129,9 @@ Things you may want to change:
 - Grouping sensitivity: `DEFAULT_THRESHOLD` in `src/lib/grouping.ts`.
 - The default pause that ends a work session (the user changes it in Settings): `SESSION_GAP_MINUTES` in `src/lib/activity.ts`.
 - How many prompts the menu bar icon lists: `TRAY_REUSABLE`, `TRAY_TO_USE` and `TRAY_USED` in `src/lib/tray.ts`.
-- Ollama prompts: `IMPROVE_SYSTEM`, `REVIEW_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
+- What counts as a wording that comes back: in `src/lib/patterns.ts`, `MIN_SEEN` (in how many prompts), `MIN_WORDS` (how long), and `SHORT_SHARE` and `MIN_SHARE` (how much of a typical prompt it has to be, for a short wording and for a long one).
+- The project an import files the reusable prompts under: `REUSABLE` in `src/lib/types.ts`.
+- Ollama prompts: `IMPROVE_SYSTEM`, `REVIEW_SYSTEM`, `TIDY_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
 - What an import from a tool leaves out: the shapes of commands and secrets in `src/lib/sources/noise.ts`, and the default shortest prompt, `DEFAULT_MIN_LENGTH` in `src/lib/sources/settings.ts`.
 - How many rows the list shows before "Show more": `PAGE` in `src/components/PromptList.tsx`.
 - How wide the list starts, and how far it can be dragged: `LIST_WIDTH`, `LIST_MIN` and `LIST_MAX` in `src/components/ListResizer.tsx`, with the same figures in the `.list-pane` rule of `src/styles.css`.
@@ -146,4 +149,6 @@ Things you may want to change:
 - The automatic import looks at the Codex sessions of the last 14 days. A session taken up again after longer is found by "Import now".
 - A prompt left out because it looks like it holds a key cannot be imported from the review: copy it by hand if the check was wrong.
 - Chat exports (ChatGPT, Claude, the Gemini application) are not read yet.
+- A wording that comes back is looked for in pasted text only: not in the prompts already in the library, nor in what is imported from another tool. Its thresholds were set on one library of 5,000 prompts typed in a terminal, in French; there, what gets through by mistake is mostly an error message pasted three times. A sentence pasted in front of a long request, different each time, is not found: the common wording has to be at least half of a typical prompt.
+- The `…` of a reusable prompt is plain text, to replace by hand once the prompt is pasted: there are no fields to fill in.
 - A history of several thousand prompts makes each re-reading of the folder longer (two calls per file, in the background) when the window regains focus. The list shows 200 rows at a time.

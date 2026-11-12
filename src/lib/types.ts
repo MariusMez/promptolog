@@ -32,6 +32,9 @@ export interface Library {
 /** Folder that receives prompts not assigned to a project yet. */
 export const INBOX = "Inbox";
 
+/** The project an import files the reusable prompts it makes under: a wording found in several projects has no other. */
+export const REUSABLE = "Reusable";
+
 /** Which prompts the list shows. */
 export type View = { kind: "all" } | { kind: "project"; name: string };
 

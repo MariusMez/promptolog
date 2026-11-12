@@ -315,6 +315,30 @@ describe("library on disk", () => {
     expect((await scanLibrary(fs, ROOT)).prompts.find((p) => p.project === "Facturo app")).toMatchObject({ id: pinned.id, pinned: true });
   });
 
+  it("imports a wording kept as a reusable prompt: marked as such, and never as used", async () => {
+    const now = new Date(2026, 10, 11, 16, 0, 0);
+    const created = await importPrompts(
+      fs,
+      ROOT,
+      [
+        { project: "Site web", items: [{ body: "Repasse sur la page d'accueil", order: 0 }] },
+        { project: "Reusable", items: [{ body: "Repasse sur la page …", order: 1, pinned: true }] },
+      ],
+      { markUsed: true, now },
+    );
+    expect(created.map((p) => [p.project, p.pinned, p.usedAt, p.imported])).toEqual([
+      ["Site web", false, now.toISOString(), true],
+      ["Reusable", true, null, true],
+    ]);
+    expect(await meta("Reusable")).toEqual({ [created[1].fileName]: { created: created[1].created, usedAt: null, imported: true, pinned: true } });
+    expect(await fs.readTextFile(`${ROOT}/Reusable/${created[1].fileName}`)).toBe("Repasse sur la page …"); // the text, nothing else
+    const lib = await scanLibrary(fs, ROOT);
+    expect(lib.prompts.map((p) => [p.project, p.pinned]).sort()).toEqual([
+      ["Reusable", true],
+      ["Site web", false],
+    ]);
+  });
+
   describe("prompts typed in another tool", () => {
     const typed = (minute: number, body: string, project = "Facturo") => ({
       project,

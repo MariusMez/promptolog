@@ -5,6 +5,7 @@ import {
   listModels,
   OLLAMA_URL,
   reviewPrompt,
+  tidyPattern,
   withQuestions,
   type FetchLike,
 } from "../src/lib/ollama";
@@ -60,6 +61,7 @@ describe("Ollama client", () => {
     await reviewPrompt(fetchFn, "m", "x");
     await groupWithOllama(fetchFn, "m", ["a"]);
     expect(calls.map((c) => c.body.think)).toEqual([false, false, false]);
+    await tidyPattern(fakeOllama(() => "x").fetchFn, "m", "x", []);
 
     calls.length = 0;
     await improvePrompt(fetchFn, "m", "x", { think: true });
@@ -143,6 +145,33 @@ describe("Ollama client", () => {
     );
     expect(withQuestions("  \n", ["Which columns?"])).toBe("- Which columns?");
     expect(withQuestions("as written \n", [])).toBe("as written \n");
+  });
+
+  it("asks for a tidier wording, with some of the prompts it was found in, and keeps the … of the answer", async () => {
+    const wording = "… une code review de cette pr …";
+    const examples = Array.from({ length: 7 }, (_, i) => `Fais une code review de cette PR :\nhttps://github.com/moi/facturo/pull/${i + 1}`);
+    const { fetchFn, calls } = fakeOllama(() => "```\nFais une code review de cette PR : ...\n```");
+    expect(await tidyPattern(fetchFn, "llama3.2:latest", wording, examples)).toBe("Fais une code review de cette PR : …");
+    expect(calls[0].body).toMatchObject({ model: "llama3.2:latest", stream: false, think: false });
+    const asked: string = calls[0].body.messages[1].content;
+    expect(asked).toContain(`Template:\n${wording}`);
+    expect(asked).toContain("[1] Fais une code review de cette PR : https://github.com/moi/facturo/pull/1"); // on one line
+    expect(asked).toContain("[5] ");
+    expect(asked).not.toContain("[6] "); // enough to see what changes
+
+    calls.length = 0;
+    await tidyPattern(fetchFn, "m", "Traite cette issue : …", [], { think: true });
+    expect("think" in calls[0].body).toBe(false);
+  });
+
+  it("refuses a tidied wording that lost all its …, or got more of them, or that is empty", async () => {
+    const filled = fakeOllama(() => "Fais une code review de cette PR : https://github.com/moi/facturo/pull/1");
+    await expect(tidyPattern(filled.fetchFn, "m", "… une code review de cette pr …", [])).rejects.toThrow(/did not keep/);
+    const more = fakeOllama(() => "Fais une code review de … : …");
+    await expect(tidyPattern(more.fetchFn, "m", "Fais une code review de cette PR : …", [])).rejects.toThrow(/did not keep/);
+    await expect(tidyPattern(more.fetchFn, "m", "Relis ton dernier message.", [])).rejects.toThrow(/did not keep/);
+    await expect(tidyPattern(fakeOllama(() => "  ").fetchFn, "m", "Traite cette issue : …", [])).rejects.toThrow(/returned nothing/);
+    await expect(tidyPattern(fakeOllama(() => "").fetchFn, "missing", "Traite cette issue : …", [])).rejects.toThrow(/not found/);
   });
 
   it("files prompts batch by batch and keeps project names consistent", async () => {
