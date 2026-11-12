@@ -16,6 +16,8 @@ interface Props {
   onEdit: (body: string) => void;
   onCopy: () => void;
   onMarkUsed: (used: boolean) => void;
+  /** Make the prompt reusable, or an ordinary prompt again. */
+  onPin: (pinned: boolean) => void;
   onMove: (project: string) => void;
   onDelete: () => void;
   onOpen: (uid: string) => void;
@@ -96,14 +98,33 @@ export function EditorPane(props: Props) {
         <button className="btn quiet" onClick={props.onDelete}>
           Delete
         </button>
-        <button className="btn" aria-pressed={!!prompt.usedAt} onClick={() => props.onMarkUsed(!prompt.usedAt)}>
+        <button
+          className="btn switch"
+          role="switch"
+          aria-checked={prompt.pinned}
+          onClick={() => props.onPin(!prompt.pinned)}
+          title={
+            prompt.pinned
+              ? "Kept at the top of its project. Copying it does not mark it as used."
+              : "For a prompt you copy again and again: it stays at the top of its project, and copying it does not mark it as used."
+          }
+        >
+          Reusable
+        </button>
+        <button
+          className="btn"
+          aria-pressed={!!prompt.usedAt}
+          disabled={prompt.pinned}
+          title={prompt.pinned ? "A reusable prompt is not used up." : undefined}
+          onClick={() => props.onMarkUsed(!prompt.usedAt)}
+        >
           {prompt.usedAt ? `Used ${shortDate(prompt.usedAt)}` : "Mark as used"}
         </button>
         <button
           className="btn primary"
           disabled={empty}
           onClick={props.onCopy}
-          title={`${prompt.usedAt ? "Copy" : "Copy and mark as used"} (${MOD}⇧C)`}
+          title={`${prompt.usedAt || prompt.pinned ? "Copy" : "Copy and mark as used"} (${MOD}⇧C)`}
         >
           Copy
         </button>

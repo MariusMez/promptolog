@@ -156,6 +156,26 @@ mark {
   color: var(--muted);
 }
 
+/* A switch: a small track before its name, whose knob goes to the right when it is on. */
+.btn.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.btn.switch::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--faint) radial-gradient(circle at 6px 50%, var(--sheet) 4px, transparent 4.5px);
+}
+
+.btn.switch[aria-checked="true"]::before {
+  background: var(--accent) radial-gradient(circle at 16px 50%, var(--accent-ink) 4px, transparent 4.5px);
+}
+
 .btn.primary {
   border-color: var(--accent);
   background: var(--accent);
@@ -499,6 +519,7 @@ input[type="search"],
   margin-top: 3px;
 }
 
+.mark.reusable,
 .mark.to-use {
   color: var(--accent);
 }

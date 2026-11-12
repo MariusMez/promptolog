@@ -21,8 +21,9 @@ export function Sidebar(props: Props) {
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
 
+  // Prompts waiting to be used: a reusable one is not, it is never used up.
   const waiting = (project?: string) =>
-    lib.prompts.filter((p) => !p.usedAt && (project === undefined || p.project === project)).length;
+    lib.prompts.filter((p) => !p.usedAt && !p.pinned && (project === undefined || p.project === project)).length;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

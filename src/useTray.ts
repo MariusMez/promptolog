@@ -27,6 +27,9 @@ export function useTray(prompts: Prompt[], ready: boolean, actions: Actions) {
     if (!ready) return;
     const copy = (uid: string) => () => latest.current.onCopy(uid);
     const items: TrayItem[] = [{ text: "New prompt…", action: () => latest.current.onNewPrompt() }, "separator"];
+    if (listed.reusable.length > 0) {
+      items.push({ text: "Copy a reusable prompt" }, ...listed.reusable.map((p) => ({ text: p.title, action: copy(p.uid) })), "separator");
+    }
     if (listed.toUse.length > 0) {
       items.push({ text: "Copy a prompt to use" }, ...listed.toUse.map((p) => ({ text: p.title, action: copy(p.uid) })), "separator");
     }

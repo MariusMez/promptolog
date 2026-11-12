@@ -16,6 +16,7 @@ import {
   restorePrompt,
   savePrompt,
   scanLibrary,
+  setPinned,
   setUsed,
   trashProject,
   trashPrompt,
@@ -265,6 +266,53 @@ describe("library on disk", () => {
       ["Un vieux prompt", true],
       ["Écrit ici", false],
     ]);
+  });
+
+  it("keeps a prompt reusable through the first-line rename, a restart, a move, and a delete followed by its undo", async () => {
+    let p = await createPrompt(fs, ROOT, INBOX, "", { created: at });
+    p = await savePrompt(fs, ROOT, p, "Écris une issue pour cette demande");
+    p = await setPinned(fs, ROOT, p, true);
+    expect(p.pinned).toBe(true);
+    expect(await meta(INBOX)).toEqual({ [p.fileName]: { created: at.toISOString(), usedAt: null, pinned: true } });
+
+    p = await finalizeName(fs, ROOT, p);
+    expect(p.fileName).toBe("2026-11-11 1524 ecris une issue pour cette demande.txt");
+    expect((await scanLibrary(fs, ROOT)).prompts[0]).toMatchObject({ id: p.id, pinned: true, usedAt: null }); // a restart
+
+    p = await movePrompt(fs, ROOT, p, "Site web");
+    p = await restorePrompt(fs, ROOT, await trashPrompt(fs, ROOT, p));
+    expect(await meta(INBOX)).toEqual({});
+    expect(await meta("Site web")).toEqual({ [p.fileName]: { created: at.toISOString(), usedAt: null, pinned: true } });
+    expect((await scanLibrary(fs, ROOT)).prompts.map((x) => [x.id, x.pinned])).toEqual([[p.id, true]]);
+  });
+
+  it("makes a reusable prompt an ordinary one again, with the used date it had", async () => {
+    let p = await createPrompt(fs, ROOT, INBOX, "Repasse sur cette page", { created: at, named: true });
+    const other = await createPrompt(fs, ROOT, INBOX, "Un autre prompt", { created: at, named: true });
+    p = await setUsed(fs, ROOT, p, "2026-11-12T08:00:00.000Z");
+    p = await setPinned(fs, ROOT, p, true);
+    expect((await meta(INBOX))[p.fileName]).toEqual({ created: at.toISOString(), usedAt: "2026-11-12T08:00:00.000Z", pinned: true });
+
+    // The entry on disk is what counts: a prompt object from before it was pinned does not undo it.
+    await setUsed(fs, ROOT, { ...p, pinned: false }, "2026-11-13T09:00:00.000Z");
+    expect((await meta(INBOX))[p.fileName]).toEqual({ created: at.toISOString(), usedAt: "2026-11-13T09:00:00.000Z", pinned: true });
+
+    p = await setPinned(fs, ROOT, p, false);
+    expect(p.pinned).toBe(false);
+    expect(await meta(INBOX)).toEqual({
+      [p.fileName]: { created: at.toISOString(), usedAt: "2026-11-13T09:00:00.000Z" }, // no `pinned: false` left behind
+      [other.fileName]: { created: at.toISOString(), usedAt: null },
+    });
+    expect((await scanLibrary(fs, ROOT)).prompts.map((x) => x.pinned)).toEqual([false, false]);
+  });
+
+  it("keeps reusable prompts reusable when their project is merged into another, and when it is taken apart again", async () => {
+    const pinned = await setPinned(fs, ROOT, await createPrompt(fs, ROOT, "Facturo app", "Écris une issue", { created: at, named: true }), true);
+    await createPrompt(fs, ROOT, "Facturo", "Un prompt", { created: at, named: true });
+    const merged = await mergeProject(fs, ROOT, "Facturo app", "Facturo");
+    expect((await meta("Facturo"))[pinned.fileName]).toEqual({ created: at.toISOString(), usedAt: null, pinned: true });
+    await unmergeProject(fs, ROOT, merged);
+    expect((await scanLibrary(fs, ROOT)).prompts.find((p) => p.project === "Facturo app")).toMatchObject({ id: pinned.id, pinned: true });
   });
 
   describe("prompts typed in another tool", () => {

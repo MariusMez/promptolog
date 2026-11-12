@@ -5,7 +5,7 @@
  *     Inbox/                      prompts not filed yet
  *     <Project name>/             one folder per project
  *       2026-11-11 1524 first words of the prompt.txt
- *       _promptolog.json          created / used dates, the "imported" mark and the origin, keyed by file name
+ *       _promptolog.json          created / used dates, the "imported" and "pinned" marks and the origin, keyed by file name
  *     _trash/                     deleted prompts and projects, emptied folders of merged projects: kept until you empty it
  *
  * A prompt file contains the prompt text and nothing else.
@@ -26,6 +26,8 @@ interface MetaEntry {
   usedAt?: string | null;
   /** Present (true) only for prompts imported by pasting text: `created` is then the date of the import. */
   imported?: boolean;
+  /** Present (true) only for a reusable prompt. */
+  pinned?: boolean;
   /** For a prompt typed in another tool: that tool, and what names the prompt in its history. */
   source?: string;
   sourceId?: string;
@@ -39,10 +41,11 @@ interface Sidecar {
 }
 
 /** What the sidecar keeps about a prompt. */
-const entryOf = (prompt: Pick<Prompt, "created" | "usedAt" | "imported" | "source" | "sourceId">): MetaEntry => ({
+const entryOf = (prompt: Pick<Prompt, "created" | "usedAt" | "imported" | "pinned" | "source" | "sourceId">): MetaEntry => ({
   created: prompt.created,
   usedAt: prompt.usedAt,
   ...(prompt.imported ? { imported: true } : {}),
+  ...(prompt.pinned ? { pinned: true } : {}),
   ...(prompt.source ? { source: prompt.source } : {}),
   ...(prompt.sourceId ? { sourceId: prompt.sourceId } : {}),
 });
@@ -165,6 +168,7 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
         imported: entry.imported === true,
         updated: new Date(mtime).toISOString(),
         usedAt: entry.usedAt ?? null,
+        pinned: entry.pinned === true,
         ...(typeof entry.source === "string" ? { source: entry.source } : {}),
         ...(typeof entry.sourceId === "string" ? { sourceId: entry.sourceId } : {}),
       };
@@ -183,6 +187,8 @@ export interface NewPromptOptions {
   usedAt?: string | null;
   /** The text was written elsewhere, at a time nobody recorded (imports). */
   imported?: boolean;
+  /** A reusable prompt from the start. */
+  pinned?: boolean;
   /** Name the file after its first line right away (imports). Otherwise it gets a timestamp name first. */
   named?: boolean;
 }
@@ -213,6 +219,7 @@ export async function createPrompt(
     imported,
     updated: created.toISOString(),
     usedAt,
+    pinned: options.pinned ?? false,
   };
   await updateMeta(fs, dir, (meta) => {
     meta[key(fileName)] = entryOf(prompt);
@@ -262,6 +269,15 @@ export async function setUsed(fs: FsAdapter, root: string, prompt: Prompt, usedA
     meta[key(prompt.fileName)] = { ...entryOf(prompt), ...meta[key(prompt.fileName)], usedAt };
   });
   return { ...prompt, usedAt };
+}
+
+/** Make a prompt reusable, or an ordinary prompt again. Its used date is left as it is. */
+export async function setPinned(fs: FsAdapter, root: string, prompt: Prompt, pinned: boolean): Promise<Prompt> {
+  await updateMeta(fs, joinPath(root, prompt.project), (meta) => {
+    const { pinned: _was, ...entry } = { ...entryOf(prompt), ...meta[key(prompt.fileName)] };
+    meta[key(prompt.fileName)] = pinned ? { ...entry, pinned: true } : entry;
+  });
+  return { ...prompt, pinned };
 }
 
 export async function movePrompt(fs: FsAdapter, root: string, prompt: Prompt, toProject: string): Promise<Prompt> {
@@ -602,6 +618,7 @@ export async function addCaptured(
         imported: false,
         updated: at,
         usedAt: at,
+        pinned: false,
         source: item.source,
         sourceId: item.sourceId,
       };

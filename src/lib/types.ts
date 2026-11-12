@@ -15,6 +15,8 @@ export interface Prompt {
   updated: string;
   /** Set when the prompt was copied (or marked) as used; null while it waits. */
   usedAt: string | null;
+  /** True for a reusable prompt: one that is copied again and again, and that copying does not mark as used. */
+  pinned: boolean;
   /** The tool the prompt was typed in, for one brought in from there (see lib/sources); absent when written here. */
   source?: string;
   /** What names the prompt in that tool's history: a second import skips the ones already here. */

@@ -44,6 +44,14 @@ export async function createDemoFs() {
     ["Facturo", on(31, 15, 30), true, "Refais le tableau de bord : chiffre d'affaires du mois, factures en retard et dernières factures payées."],
     ["Facturo", on(31, 16, 15), true, "Sur le tableau de bord, ajoute une courbe du chiffre d'affaires mois par mois sur un an."],
   ];
+  // Prompts copied again and again, with … for what changes: they head the list of their project.
+  const reusable: [project: string, daysAgo: number, body: string][] = [
+    ["Facturo", 20, "Écris une issue GitHub pour cette demande, avec le contexte et les critères d'acceptation : …"],
+    [INBOX, 15, "Repasse sur la page … et corrige les fautes d'orthographe, sans toucher à la mise en page."],
+  ];
+  for (const [project, daysAgo, body] of reusable) {
+    await createPrompt(fs, root, project, body, { created: new Date(now - daysAgo * day), pinned: true, named: true });
+  }
   for (const [project, daysAgo, used, body] of seed) {
     const created = new Date(now - daysAgo * day);
     await createPrompt(fs, root, project, body, {

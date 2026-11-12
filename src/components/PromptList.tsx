@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { MOD } from "../lib/platform";
 import { excerpt } from "../lib/search";
 import { sourceLabel } from "../lib/sources";
 import { previewOf, shortDate, titleOf } from "../lib/text";
 import { INBOX, type Origin, type Prompt, type View } from "../lib/types";
-import { CopyIcon, Marked, StatusMark } from "./bits";
+import { CopyIcon, Marked, statusOf, StatusMark } from "./bits";
 import { ListResizer } from "./ListResizer";
 
 interface Props {
@@ -92,9 +92,15 @@ export function PromptList(props: Props) {
   // Another list starts from its top.
   useEffect(() => setShown(PAGE), [view.kind === "project" ? view.name : null, origin, query]);
 
-  const toUse = searching ? [] : prompts.filter((p) => !p.usedAt);
-  const used = searching ? [] : prompts.filter((p) => p.usedAt);
-  const ordered = (searching ? prompts : [...toUse, ...used]).slice(0, shown);
+  // Out of a search, the list has up to three parts: what is copied again and again, what waits, and the history.
+  const sections: [heading: string, prompts: Prompt[]][] = searching
+    ? []
+    : [
+        ["Reusable", prompts.filter((p) => statusOf(p) === "reusable")],
+        ["To use", prompts.filter((p) => statusOf(p) === "to-use")],
+        ["Used", prompts.filter((p) => statusOf(p) === "used")],
+      ];
+  const ordered = (searching ? prompts : sections.flatMap(([, part]) => part)).slice(0, shown);
   const hidden = prompts.length - ordered.length;
 
   const step = (from: string | null, by: number) => {
@@ -146,6 +152,7 @@ export function PromptList(props: Props) {
     // A one-paragraph prompt has no "rest": let its title run on two lines instead.
     const preview = rest && !rest.startsWith(title.replace(/…$/, "").slice(0, 60)) ? rest : "";
     const showProject = searching || view.kind === "all";
+    const status = statusOf(p);
     return (
       <div
         key={p.uid}
@@ -153,12 +160,12 @@ export function PromptList(props: Props) {
         tabIndex={0}
         aria-selected={p.uid === selectedUid}
         data-uid={p.uid}
-        className={"row" + (p.usedAt ? " is-used" : "")}
+        className={"row" + (status === "used" ? " is-used" : "")}
         onClick={() => onSelect(p.uid)}
         onDoubleClick={() => onSelect(p.uid, true)}
         onKeyDown={(e) => onRowKey(e, p.uid)}
       >
-        <StatusMark used={!!p.usedAt} />
+        <StatusMark status={status} />
         <div className="row-text">
           <div className={"row-title" + (preview ? "" : " two-lines")}>
             <Marked text={title} terms={terms} />
@@ -170,13 +177,13 @@ export function PromptList(props: Props) {
           )}
           <div className="row-meta">
             {showProject && <span className="row-project">{p.project}</span>}
-            <span>{p.usedAt ? `Used ${shortDate(p.usedAt)}` : shortDate(p.created)}</span>
+            <span>{status === "used" && p.usedAt ? `Used ${shortDate(p.usedAt)}` : shortDate(p.created)}</span>
             {p.source && <span>{sourceLabel(p.source)}</span>}
           </div>
         </div>
         <button
           className="row-copy"
-          title={p.usedAt ? "Copy" : "Copy and mark as used"}
+          title={status === "to-use" ? "Copy and mark as used" : "Copy"}
           aria-label={`Copy “${title}”`}
           onClick={(e) => {
             e.stopPropagation();
@@ -289,12 +296,21 @@ export function PromptList(props: Props) {
                 : `Nothing here was typed in ${sourceLabel(origin)}.`}
           </p>
         ) : (
-          <>
-            {toUse.length > 0 && <h2 className="rows-heading">To use ({toUse.length.toLocaleString()})</h2>}
-            {ordered.filter((p) => !p.usedAt).map(row)}
-            {used.length > 0 && ordered.length > toUse.length && <h2 className="rows-heading">Used ({used.length.toLocaleString()})</h2>}
-            {ordered.filter((p) => p.usedAt).map(row)}
-          </>
+          sections.map(([heading, part], i) => {
+            // A part has its heading once one of its rows is shown: the rows come a page at a time.
+            const before = sections.slice(0, i).reduce((count, [, earlier]) => count + earlier.length, 0);
+            const rows = ordered.slice(before, before + part.length);
+            return (
+              rows.length > 0 && (
+                <Fragment key={heading}>
+                  <h2 className="rows-heading">
+                    {heading} ({part.length.toLocaleString()})
+                  </h2>
+                  {rows.map(row)}
+                </Fragment>
+              )
+            );
+          })
         )}
         {hidden > 0 && (
           <button className="rows-more" onClick={() => setShown(shown + PAGE)}>

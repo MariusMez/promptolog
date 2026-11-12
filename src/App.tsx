@@ -333,6 +333,7 @@ export default function App() {
             onEdit={(body) => api.edit(selected.uid, body)}
             onCopy={() => void api.copy(selected.uid)}
             onMarkUsed={(used) => void api.markUsed(selected.uid, used)}
+            onPin={(pinned) => void api.pin(selected.uid, pinned)}
             onMove={(project) => void api.move(selected.uid, project)}
             onDelete={() => void api.remove(selected.uid)}
             onOpen={(uid) => api.select(uid)}

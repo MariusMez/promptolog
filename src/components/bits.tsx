@@ -1,9 +1,27 @@
 import type { ReactNode } from "react";
 import { highlight } from "../lib/search";
+import type { Prompt } from "../lib/types";
 
-/** Hollow ring = still to use. Check = used. Shape carries the meaning, not only colour. */
-export function StatusMark({ used }: { used: boolean }) {
-  return used ? (
+/** Where a prompt stands: kept to be copied again and again, waiting to be used, or used. */
+export type Status = "reusable" | "to-use" | "used";
+
+/** A reusable prompt is listed as such whatever its used date. */
+export const statusOf = (prompt: Prompt): Status => (prompt.pinned ? "reusable" : prompt.usedAt ? "used" : "to-use");
+
+/** Arrow that comes round = reusable. Hollow ring = still to use. Check = used. Shape carries the meaning, not only colour. */
+export function StatusMark({ status }: { status: Status }) {
+  return status === "reusable" ? (
+    <svg className="mark reusable" viewBox="0 0 14 14" aria-label="Reusable" role="img">
+      <path
+        d="M11.3 8.6a4.5 4.5 0 1 1-1.1-4.7l2.1 2M12.3 2.7v3.2H9.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ) : status === "used" ? (
     <svg className="mark used" viewBox="0 0 14 14" aria-label="Used" role="img">
       <path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>

@@ -17,6 +17,7 @@ import {
   restorePrompt,
   savePrompt,
   scanLibrary,
+  setPinned,
   setUsed,
   trashProject,
   trashPrompt,
@@ -273,6 +274,17 @@ export function useLibrary() {
     [enqueue],
   );
 
+  /** Make a prompt reusable, or an ordinary prompt again. */
+  const pin = useCallback(
+    (uid: string, pinned: boolean) =>
+      enqueue(async (fs, root) => {
+        const prompt = find(uid);
+        if (prompt) replace(await setPinned(fs, root, prompt, pinned));
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [enqueue],
+  );
+
   const copy = useCallback(
     async (uid: string) => {
       const prompt = find(uid);
@@ -283,7 +295,8 @@ export function useLibrary() {
         notify(`Could not copy: ${describe(e)}`);
         return;
       }
-      if (prompt.usedAt) {
+      // A reusable prompt is copied again and again: it is never used up.
+      if (prompt.usedAt || prompt.pinned) {
         notify("Copied.");
       } else {
         await markUsed(uid, true);
@@ -508,6 +521,7 @@ export function useLibrary() {
     capture,
     copy,
     markUsed,
+    pin,
     move,
     remove,
     addProject,
