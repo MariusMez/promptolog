@@ -96,7 +96,8 @@ textarea {
 input,
 textarea,
 .text-editor,
-.suggestion-text {
+.suggestion-text,
+.suggestion-questions {
   user-select: text;
   -webkit-user-select: text;
 }
@@ -745,6 +746,23 @@ input[type="search"],
   white-space: pre-wrap;
   max-width: calc(88ch + 68px);
   cursor: text;
+}
+
+.suggestion-questions {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 34px 16px 52px;
+  overflow-y: auto;
+  list-style: disc;
+  font-size: 14.5px;
+  line-height: 1.6;
+  max-width: calc(88ch + 68px);
+  cursor: text;
+}
+
+.suggestion-questions li + li {
+  margin-top: 4px;
 }
 
 .suggestion-problem {

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { improvePrompt } from "../lib/ollama";
+import { improvePrompt, reviewPrompt, withQuestions } from "../lib/ollama";
 import { httpFetch, MOD } from "../lib/platform";
 import { dateTime, shortDate, titleOf } from "../lib/text";
 import type { Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
-import { TextEditor } from "./TextEditor";
+import { TextEditor, type TextEditorHandle } from "./TextEditor";
 
 interface Props {
   prompt: Prompt;
@@ -21,35 +21,53 @@ interface Props {
   onCopyText: (text: string) => void;
 }
 
+/** What Ollama is asked for: a rewrite of the prompt, or the questions it leaves open. */
+type Ask = "rewrite" | "questions";
+
 type Suggestion =
   | { state: "idle" }
   | { state: "working" }
   | { state: "ready"; text: string }
-  | { state: "failed"; reason: string };
+  | { state: "questions"; questions: string[] }
+  | { state: "failed"; ask: Ask; reason: string };
 
 export function EditorPane(props: Props) {
   const { prompt, projects, similar, ollama } = props;
   const [suggestion, setSuggestion] = useState<Suggestion>({ state: "idle" });
   const request = useRef<AbortController | null>(null);
+  const editor = useRef<TextEditorHandle>(null);
 
   useEffect(() => () => request.current?.abort(), []);
 
-  const improve = async () => {
+  const askOllama = async (ask: Ask) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setSuggestion({ state: "working" });
     try {
-      const text = await improvePrompt(httpFetch, ollama.model, prompt.body, controller.signal);
-      if (!controller.signal.aborted) setSuggestion(text ? { state: "ready", text } : { state: "failed", reason: "The model returned nothing." });
+      let answer: Suggestion;
+      if (ask === "questions") {
+        answer = { state: "questions", questions: await reviewPrompt(httpFetch, ollama.model, prompt.body, controller.signal) };
+      } else {
+        const text = await improvePrompt(httpFetch, ollama.model, prompt.body, controller.signal);
+        answer = text ? { state: "ready", text } : { state: "failed", ask, reason: "The model returned nothing." };
+      }
+      if (!controller.signal.aborted) setSuggestion(answer);
     } catch (e) {
-      if (!controller.signal.aborted) setSuggestion({ state: "failed", reason: e instanceof Error ? e.message : String(e) });
+      if (!controller.signal.aborted) setSuggestion({ state: "failed", ask, reason: e instanceof Error ? e.message : String(e) });
     }
   };
 
   const cancel = () => {
     request.current?.abort();
     setSuggestion({ state: "idle" });
+  };
+
+  /** Put an accepted suggestion in the prompt and give the keyboard back to the editor, where undo takes it out. */
+  const accept = (body: string) => {
+    props.onEdit(body);
+    setSuggestion({ state: "idle" });
+    editor.current?.focus();
   };
 
   const empty = prompt.body.trim() === "";
@@ -87,18 +105,22 @@ export function EditorPane(props: Props) {
       </header>
 
       <div className="editor-body">
-        <TextEditor key={prompt.uid} value={prompt.body} onChange={props.onEdit} autoFocus={props.autoFocus} />
+        <TextEditor key={prompt.uid} ref={editor} value={prompt.body} onChange={props.onEdit} autoFocus={props.autoFocus} />
       </div>
 
       {suggestion.state !== "idle" && (
-        <aside className="suggestion" aria-label="Suggested rewrite" aria-live="polite">
+        <aside className="suggestion" aria-label="Suggestion from Ollama" aria-live="polite">
           <div className="suggestion-head">
             <strong>
               {suggestion.state === "working"
                 ? `Asking ${ollama.model}…`
                 : suggestion.state === "ready"
                   ? `Rewrite suggested by ${ollama.model}`
-                  : "No suggestion"}
+                  : suggestion.state === "questions"
+                    ? suggestion.questions.length > 0
+                      ? `Questions from ${ollama.model}`
+                      : "Nothing obvious is missing."
+                    : "No suggestion"}
             </strong>
             <span className="spacer" />
             {suggestion.state === "ready" && (
@@ -108,23 +130,38 @@ export function EditorPane(props: Props) {
                 </button>
                 <button
                   className="btn primary"
-                  onClick={() => {
-                    props.onEdit(suggestion.text);
-                    setSuggestion({ state: "idle" });
-                  }}
+                  onClick={() => accept(suggestion.text)}
                   title={`Replaces your text. ${MOD}Z brings it back.`}
                 >
                   Replace my text
                 </button>
               </>
             )}
+            {suggestion.state === "questions" && suggestion.questions.length > 0 && (
+              <button
+                className="btn primary"
+                onClick={() => accept(withQuestions(prompt.body, suggestion.questions))}
+                title={`Adds these questions under your text, for you to answer. ${MOD}Z removes them.`}
+              >
+                Add to my prompt
+              </button>
+            )}
             <button className="btn quiet" onClick={cancel}>
               {suggestion.state === "working" ? "Cancel" : "Dismiss"}
             </button>
           </div>
           {suggestion.state === "ready" && <pre className="suggestion-text">{suggestion.text}</pre>}
+          {suggestion.state === "questions" && suggestion.questions.length > 0 && (
+            <ul className="suggestion-questions">
+              {suggestion.questions.map((question) => (
+                <li key={question}>{question}</li>
+              ))}
+            </ul>
+          )}
           {suggestion.state === "failed" && (
-            <p className="suggestion-problem">Ollama could not rewrite this prompt: {suggestion.reason}</p>
+            <p className="suggestion-problem">
+              Ollama could not {suggestion.ask === "questions" ? "review" : "rewrite"} this prompt: {suggestion.reason}
+            </p>
           )}
         </aside>
       )}
@@ -145,9 +182,19 @@ export function EditorPane(props: Props) {
         )}
         <span className="spacer" />
         {ollama.ready && (
-          <button className="link" disabled={empty || suggestion.state === "working"} onClick={improve}>
-            Improve with Ollama
-          </button>
+          <>
+            <button
+              className="link"
+              disabled={empty || suggestion.state === "working"}
+              onClick={() => void askOllama("questions")}
+              title={`Ask ${ollama.model} what an AI would have to guess. Your text is not changed.`}
+            >
+              What is missing?
+            </button>
+            <button className="link" disabled={empty || suggestion.state === "working"} onClick={() => void askOllama("rewrite")}>
+              Improve with Ollama
+            </button>
+          </>
         )}
       </footer>
     </section>

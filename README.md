@@ -36,7 +36,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Imported prompts are not counted, since nobody knows when they were written.
 - **Import.** Paste the content of one or several editor tabs. It is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing.
 - **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS: the prompts folder, the pause that ends a work session, the Ollama model.
-- **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and the editor offers "Improve with Ollama". Nothing is sent outside the machine.
+- **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and the editor footer offers two actions. "What is missing?" lists three to five questions, in the language of the prompt, about what an AI would have to guess; "Add to my prompt" puts them under your text for you to answer in your own words, and `⌘Z` removes them. "Improve with Ollama" suggests a rewrite instead. Neither changes your text until you accept. Nothing is sent outside the machine.
 
 ## Where the data lives
 
@@ -71,7 +71,7 @@ src/
     grouping.ts    offline project suggestions for the import (TF-IDF + clustering)
     activity.ts    writing activity: prompts per day, hour and weekday, work sessions
     tray.ts        which prompts the menu bar icon lists
-    ollama.ts      optional local Ollama client: list models, improve, group
+    ollama.ts      optional local Ollama client: list models, improve, review, group
     platform.ts    everything Tauri-specific (clipboard, folder picker, hotkey, menus, menu bar icon, HTTP)
     fs/            file-system adapters: Tauri plugin, and in-memory for tests and browser preview
   useLibrary.ts    React state + actions, with a queue so disk operations never overlap
@@ -93,11 +93,12 @@ Things you may want to change:
 - Grouping sensitivity: `DEFAULT_THRESHOLD` in `src/lib/grouping.ts`.
 - The default pause that ends a work session (the user changes it in Settings): `SESSION_GAP_MINUTES` in `src/lib/activity.ts`.
 - How many prompts the menu bar icon lists: `TRAY_TO_USE` and `TRAY_USED` in `src/lib/tray.ts`.
-- Ollama prompts: `IMPROVE_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
+- Ollama prompts: `IMPROVE_SYSTEM`, `REVIEW_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
 
 ## Known limits of this first version
 
 - Not yet run on macOS by its author: it was built and exercised on Linux (see the spec in the Claude project for what was tested).
 - No file watcher: external changes appear when the window regains focus.
 - The library folder must be inside the home folder.
-- The Ollama features were tested against a stand-in server that mimics the documented API, not against a real model.
+- The Ollama features were tried against one real model only (`gemma4:31b-mlx`, Ollama 0.40.16), on a few prompts in French and in English; the unit tests use a stand-in server that mimics the documented API.
+- An Ollama answer is not streamed: nothing shows until it is complete. With a model that thinks before answering, "What is missing?" took 20 to 90 seconds on that machine.

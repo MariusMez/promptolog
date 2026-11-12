@@ -264,6 +264,7 @@ export default function App() {
       <main className="main">
         {selected ? (
           <EditorPane
+            key={selected.uid} // a suggestion from Ollama is about one prompt, and does not follow the selection to the next
             prompt={selected}
             projects={lib.projects}
             autoFocus={api.focusUid === selected.uid}

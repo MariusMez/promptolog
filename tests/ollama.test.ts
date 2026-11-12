@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { groupWithOllama, improvePrompt, listModels, OLLAMA_URL, type FetchLike } from "../src/lib/ollama";
+import {
+  groupWithOllama,
+  improvePrompt,
+  listModels,
+  OLLAMA_URL,
+  reviewPrompt,
+  withQuestions,
+  type FetchLike,
+} from "../src/lib/ollama";
 import { INBOX } from "../src/lib/types";
 
 /** A stand-in for Ollama that answers with the response shapes of its API reference. */
@@ -37,6 +45,49 @@ describe("Ollama client", () => {
   it("reports Ollama's own error message", async () => {
     const { fetchFn } = fakeOllama(() => "");
     await expect(improvePrompt(fetchFn, "missing", "x")).rejects.toThrow(/not found/);
+  });
+
+  it("asks what is missing from a prompt and returns the questions", async () => {
+    const { fetchFn, calls } = fakeOllama(() =>
+      JSON.stringify({ questions: ["Quelles colonnes faut-il exporter ?", "  Quel séparateur :\nvirgule ou point-virgule ?  "] }),
+    );
+    expect(await reviewPrompt(fetchFn, "llama3.2:latest", "ajoute export csv facture")).toEqual([
+      "Quelles colonnes faut-il exporter ?",
+      "Quel séparateur : virgule ou point-virgule ?",
+    ]);
+    expect(calls[0].body).toMatchObject({ model: "llama3.2:latest", stream: false });
+    expect(calls[0].body.format.properties.questions).toEqual({ type: "array", items: { type: "string" } });
+    expect(calls[0].body.messages[0].content).toMatch(/same language/);
+    expect(calls[0].body.messages[1].content).toBe("ajoute export csv facture"); // the prompt, as written
+  });
+
+  it("returns no question for a prompt that is already clear", async () => {
+    const { fetchFn } = fakeOllama(() => '{"questions": []}');
+    expect(await reviewPrompt(fetchFn, "m", "Add a CSV export of the invoices, one line per invoice.")).toEqual([]);
+  });
+
+  it("keeps five questions at most, without list markers, blanks or repeats", async () => {
+    const { fetchFn } = fakeOllama(() =>
+      JSON.stringify({ questions: ["1. One?", "- Two?", "", "Two?", 3, "* Three?", "2) Four?", "• Five?", "Six?"] }),
+    );
+    expect(await reviewPrompt(fetchFn, "m", "x")).toEqual(["One?", "Two?", "Three?", "Four?", "Five?"]);
+  });
+
+  it("fails, rather than saying nothing is missing, when the review is not a list of questions", async () => {
+    for (const answer of ["Sorry, I cannot do that.", "", "null", '{"questions": "Which columns?"}', '{"answer": 42}']) {
+      const { fetchFn } = fakeOllama(() => answer);
+      await expect(reviewPrompt(fetchFn, "m", "x"), answer).rejects.toThrow(/list of questions/);
+    }
+    const { fetchFn } = fakeOllama(() => "");
+    await expect(reviewPrompt(fetchFn, "missing", "x")).rejects.toThrow(/not found/);
+  });
+
+  it("adds the questions under the prompt as a list", () => {
+    expect(withQuestions("ajoute export csv facture\n\n", ["Quelles colonnes ?", "Quel séparateur ?"])).toBe(
+      "ajoute export csv facture\n\n- Quelles colonnes ?\n- Quel séparateur ?",
+    );
+    expect(withQuestions("  \n", ["Which columns?"])).toBe("- Which columns?");
+    expect(withQuestions("as written \n", [])).toBe("as written \n");
   });
 
   it("files prompts batch by batch and keeps project names consistent", async () => {

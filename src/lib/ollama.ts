@@ -81,6 +81,59 @@ export async function improvePrompt(fetchFn: FetchLike, model: string, text: str
     .trim();
 }
 
+/* ---------- say what is missing from a prompt ---------- */
+
+const REVIEW_SYSTEM = `You review a prompt that a developer is about to give to an AI assistant.
+Find what the assistant would have to guess: what is ambiguous or absent about the goal, the context, the constraints or the expected result.
+Return three to five short questions to the author, one sentence each, most important first. Ask only what changes the answer the assistant would give.
+Write the questions in the same language as the prompt.
+Questions only: do not answer or carry out the prompt, do not rewrite it, do not give advice.
+When the prompt is already clear and complete, return an empty list.`;
+
+const REVIEW_FORMAT = {
+  type: "object",
+  properties: { questions: { type: "array", items: { type: "string" } } },
+  required: ["questions"],
+};
+
+/** The most questions shown, whatever the model returns. */
+const MAX_QUESTIONS = 5;
+
+/**
+ * Ask a local model what an AI would have to guess to carry out this prompt.
+ * Returns short questions in the language of the prompt, or an empty list when
+ * nothing is missing. The prompt itself is never rewritten.
+ */
+export async function reviewPrompt(fetchFn: FetchLike, model: string, text: string, signal?: AbortSignal): Promise<string[]> {
+  const answer = await chat(fetchFn, { model, system: REVIEW_SYSTEM, user: text, format: REVIEW_FORMAT, temperature: 0.2, signal });
+  let listed: unknown;
+  try {
+    listed = (JSON.parse(answer) as { questions?: unknown } | null)?.questions;
+  } catch {
+    /* not JSON: reported below, since an empty list would read as "nothing is missing" */
+  }
+  if (!Array.isArray(listed)) throw new Error("The model did not answer with a list of questions.");
+  const questions: string[] = [];
+  for (const item of listed) {
+    if (typeof item !== "string") continue;
+    // One line each, without the "- " or "1. " a model sometimes adds.
+    const question = item
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^(?:[-*•]|\d+[.)])\s+/, "");
+    if (question && !questions.includes(question)) questions.push(question);
+  }
+  return questions.slice(0, MAX_QUESTIONS);
+}
+
+/** `body` followed by the questions as a list, for the author to answer in their own words. */
+export function withQuestions(body: string, questions: string[]): string {
+  if (questions.length === 0) return body;
+  const list = questions.map((q) => `- ${q}`).join("\n");
+  const text = body.trimEnd();
+  return text ? `${text}\n\n${list}` : list;
+}
+
 /* ---------- group prompts into projects ---------- */
 
 const GROUP_SYSTEM = `You file prompts that a developer wrote for AI assistants into projects.

@@ -1,13 +1,19 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { Annotation, EditorState } from "@codemirror/state";
 import { crosshairCursor, drawSelection, EditorView, keymap, placeholder, rectangularSelection } from "@codemirror/view";
-import { useEffect, useRef } from "react";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+
+/** What a parent can ask of the editor. */
+export interface TextEditorHandle {
+  focus: () => void;
+}
 
 interface Props {
   value: string;
   onChange: (value: string) => void;
   autoFocus?: boolean;
+  ref?: Ref<TextEditorHandle>;
 }
 
 /** Marks a change that came from outside (file changed on disk, suggestion accepted), not from typing. */
@@ -17,9 +23,10 @@ const fromOutside = Annotation.define<boolean>();
  * A plain text editor: soft wrap, undo history, find (⌘F), multiple cursors.
  * No syntax highlighting – prompts are plain text.
  */
-export function TextEditor({ value, onChange, autoFocus }: Props) {
+export function TextEditor({ value, onChange, autoFocus, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  useImperativeHandle(ref, () => ({ focus: () => viewRef.current?.focus() }), []);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -60,7 +67,8 @@ export function TextEditor({ value, onChange, autoFocus }: Props) {
     if (view && value !== view.state.doc.toString()) {
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: value },
-        annotations: fromOutside.of(true),
+        // Its own step in the undo history, never merged with what was typed just before.
+        annotations: [fromOutside.of(true), isolateHistory.of("full")],
       });
     }
   }, [value]);
