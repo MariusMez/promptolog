@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getFs, getHome, getSources, saveSources } from "./lib/platform";
 import { readerOf, SOURCES } from "./lib/sources";
-import { cleanPath, isExcluded } from "./lib/sources/folders";
+import { cleanPath, isExcluded, refiled } from "./lib/sources/folders";
 import { automaticChoice, chosenPrompts, planImport, type ImportPlan } from "./lib/sources/plan";
 import type { SourcesSettings, SourceState } from "./lib/sources/settings";
 import type { SourceId } from "./lib/sources/types";
@@ -197,6 +197,23 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
         else delete folders[cleanPath(cwd)];
         return { ...s, folders };
       }),
+    /**
+     * Projects were merged into `into`: the folders that went to one of them go to `into` from now on.
+     * `projects` is the list from before the merge. Returns what puts those choices back, for an undo.
+     */
+    refile: (projects: string[], merged: string[], into: string) => {
+      const before = current.current.folders;
+      change((s) => ({ ...s, folders: refiled(s.folders, projects, merged, into) }));
+      const after = current.current.folders;
+      return () =>
+        change((s) => ({
+          ...s,
+          // Only the choices the merge changed, and that nobody changed again since.
+          folders: Object.fromEntries(
+            Object.entries(s.folders).map(([cwd, project]) => [cwd, after[cwd] !== before[cwd] && project === after[cwd] ? before[cwd] : project]),
+          ),
+        }));
+    },
   };
 }
 

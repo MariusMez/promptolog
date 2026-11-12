@@ -1230,6 +1230,41 @@ details[open] > summary.session::after {
   margin-top: 8px;
 }
 
+/* The choice of the projects to merge into another. */
+.merge {
+  width: min(460px, calc(100% - 32px));
+}
+
+.merge .modal-box {
+  max-height: min(620px, calc(100vh - 48px));
+}
+
+.merge-text {
+  color: var(--muted);
+}
+
+.merge-list {
+  flex: 1;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+  margin: 0 -18px;
+  padding: 6px 18px;
+  border-block: 1px solid var(--line);
+  background: var(--list);
+  overflow-y: auto;
+}
+
+.merge-list .check {
+  padding: 5px 0;
+}
+
+.merge-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .settings {
   width: min(520px, calc(100% - 32px));
 }

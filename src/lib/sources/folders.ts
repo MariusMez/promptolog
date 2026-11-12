@@ -49,5 +49,16 @@ export function projectFor(cwd: string, projects: string[], remembered: Record<s
   return null;
 }
 
+/**
+ * The choices of `remembered` once the `merged` projects have gone into `into`: a folder whose prompts went
+ * to one of them goes to `into`. `projects` is the list from before the merge: a choice names its project
+ * as loosely as `projectFor` reads it.
+ */
+export function refiled(remembered: Record<string, string>, projects: string[], merged: string[], into: string): Record<string, string> {
+  const gone = new Set(merged);
+  const filedIn = (name: string) => projects.find((project) => nameKey(project) === nameKey(name));
+  return Object.fromEntries(Object.entries(remembered).map(([cwd, name]) => [cwd, gone.has(filedIn(name) ?? "") ? into : name]));
+}
+
 /** A path as the app shows it, with "~" for the home folder. */
 export const shortPath = (path: string) => path.replace(/^(\/(Users|home)\/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)/, "~");

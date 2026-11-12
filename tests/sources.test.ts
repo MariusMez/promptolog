@@ -4,7 +4,7 @@ import { createMemoryFs } from "../src/lib/fs/memoryFs";
 import { claudeCode, fullText, parseHistoryLine } from "../src/lib/sources/claudeCode";
 import { codex, parseRolloutLine } from "../src/lib/sources/codex";
 import { geminiCli, parseLogs } from "../src/lib/sources/geminiCli";
-import { folderName, isExcluded, projectFor, repositoryOf, shortPath } from "../src/lib/sources/folders";
+import { folderName, isExcluded, projectFor, refiled, repositoryOf, shortPath } from "../src/lib/sources/folders";
 import { linesOf, textKey, WHOLE_FILE_LIMIT } from "../src/lib/sources/lines";
 import { looksSecret, noiseOf, typedLength, withoutSecrets } from "../src/lib/sources/noise";
 import { automaticChoice, chosenPrompts, planImport, type PlanContext } from "../src/lib/sources/plan";
@@ -166,6 +166,14 @@ describe("from a folder to a project", () => {
     expect(projectFor("/Users/me/dev/api/.claude/worktrees/x", projects, remembered)).toBe("Facturo");
     expect(projectFor("/Users/me/dev/apiary", projects, remembered)).toBeNull(); // not inside /dev/api
     expect(projectFor("/Users/me/dev/old", projects, remembered)).toBeNull(); // its project is gone
+  });
+
+  it("sends the folders of a merged project to the project that took it", () => {
+    const remembered = { "/Users/me/dev/api": "facturo", "/Users/me/dev/fleet": "Forge-Fleet_patching", "/Users/me/dev/infra": "Serveurs", "/Users/me/dev/old": "Projet supprimé" };
+    const after = refiled(remembered, projects, ["Facturo", "Forge fleet patching"], "Serveurs");
+    expect(after).toEqual({ "/Users/me/dev/api": "Serveurs", "/Users/me/dev/fleet": "Serveurs", "/Users/me/dev/infra": "Serveurs", "/Users/me/dev/old": "Projet supprimé" });
+    expect(projectFor("/Users/me/dev/api/front", [INBOX, "Serveurs"], after)).toBe("Serveurs");
+    expect(refiled(remembered, projects, [], "Serveurs")).toEqual(remembered);
   });
 
   it("excludes a folder and what is inside it", () => {

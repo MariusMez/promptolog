@@ -6,7 +6,7 @@
  *     <Project name>/             one folder per project
  *       2026-11-11 1524 first words of the prompt.txt
  *       _promptolog.json          created / used dates, the "imported" mark and the origin, keyed by file name
- *     _trash/                     deleted prompts and projects, kept until you empty it
+ *     _trash/                     deleted prompts and projects, emptied folders of merged projects: kept until you empty it
  *
  * A prompt file contains the prompt text and nothing else.
  * Every function here is stateless: it takes the file-system adapter and the root path.
@@ -366,6 +366,18 @@ export interface TrashedProject {
  */
 export async function trashProject(fs: FsAdapter, root: string, project: string): Promise<TrashedProject> {
   if (project === INBOX) throw new Error("The Inbox cannot be deleted.");
+  const sourceIds = sourceIdsOf(await readSidecar(fs, joinPath(root, project)));
+  const trashPath = await folderToTrash(fs, root, project);
+  if (sourceIds.length > 0) {
+    await updateMeta(fs, joinPath(root, INBOX), (_meta, sidecar) => {
+      sidecar.skipped.push(...sourceIds);
+    });
+  }
+  return { project, trashPath };
+}
+
+/** Move the folder of a project into `_trash/`. Returns where it went, relative to the root. */
+async function folderToTrash(fs: FsAdapter, root: string, project: string): Promise<string> {
   const trash = joinPath(root, TRASH_DIR);
   await fs.mkdir(trash);
   // Prompts deleted one by one from this project already have a folder of its name there.
@@ -374,14 +386,8 @@ export async function trashProject(fs: FsAdapter, root: string, project: string)
     (await fs.readDir(trash)).map((e) => e.name),
     true,
   );
-  const sourceIds = sourceIdsOf(await readSidecar(fs, joinPath(root, project)));
   await fs.rename(joinPath(root, project), joinPath(trash, name));
-  if (sourceIds.length > 0) {
-    await updateMeta(fs, joinPath(root, INBOX), (_meta, sidecar) => {
-      sidecar.skipped.push(...sourceIds);
-    });
-  }
-  return { project, trashPath: joinPath(TRASH_DIR, name) };
+  return joinPath(TRASH_DIR, name);
 }
 
 /** Undo `trashProject`. Returns the project's name: a new one if another project took the old one meanwhile. */
@@ -395,6 +401,104 @@ export async function restoreProject(fs: FsAdapter, root: string, trashed: Trash
     });
   }
   return name;
+}
+
+/** A file or a folder that changed project: the name it had, and the one it has in the project that took it. */
+export interface MovedFile {
+  from: string;
+  to: string;
+}
+
+export interface MergedProject {
+  /** The name the project had. */
+  project: string;
+  /** The project that took what it held. */
+  into: string;
+  /** Where its emptied folder went, relative to the root. */
+  trashPath: string;
+  moved: MovedFile[];
+}
+
+/**
+ * Merge a project into another: everything the scan can see in its folder moves to the folder of `into`,
+ * the prompts with their dates and their origin, under another name when theirs is taken there.
+ * What it remembered as deleted goes along, so that the next import still leaves it out.
+ * The emptied folder then goes to `_trash/` with its sidecar: `unmergeProject` starts from it.
+ */
+export async function mergeProject(fs: FsAdapter, root: string, project: string, into: string): Promise<MergedProject> {
+  if (project === INBOX) throw new Error("The Inbox cannot be merged into a project.");
+  if (project === into) throw new Error("A project cannot be merged into itself.");
+  const from = joinPath(root, project);
+  const to = joinPath(root, into);
+  await fs.mkdir(to);
+  const entries = (await fs.readDir(from)).filter((e) => !isHidden(e.name));
+  const sidecar = await readSidecar(fs, from);
+  const taken = (await fs.readDir(to)).map((e) => e.name);
+  // Two projects seldom hold a file of the same name: only then is the whole list gone through for a free one.
+  const folded = new Set(taken.map((name) => fold(key(name))));
+
+  const moved: MovedFile[] = [];
+  try {
+    for (const entry of entries) {
+      const name = folded.has(fold(key(entry.name))) ? uniqueName(entry.name, taken, entry.isDirectory) : entry.name;
+      await fs.rename(joinPath(from, entry.name), joinPath(to, name));
+      taken.push(name);
+      folded.add(fold(key(name)));
+      moved.push({ from: entry.name, to: name });
+    }
+  } finally {
+    // Also when a file could not be moved: those that were keep their dates.
+    if (moved.length > 0 || sidecar.skipped.length > 0) {
+      await updateMeta(fs, to, (meta, target) => {
+        for (const file of moved) {
+          const entry = sidecar.prompts[key(file.from)];
+          if (entry) meta[key(file.to)] = entry;
+        }
+        target.skipped.push(...sidecar.skipped);
+      });
+    }
+  }
+  return { project, into, trashPath: await folderToTrash(fs, root, project), moved };
+}
+
+/**
+ * Undo `mergeProject`: the folder comes back from `_trash/`, and what it held returns to it, with the state
+ * it has now. A file renamed or deleted since the merge stays where it is.
+ * Returns the project's name, a new one if another project took the old one meanwhile, and what went back.
+ */
+export async function unmergeProject(
+  fs: FsAdapter,
+  root: string,
+  merged: MergedProject,
+): Promise<{ project: string; moved: MovedFile[] }> {
+  const project = uniqueName(merged.project, await projectNames(fs, root), true);
+  await fs.rename(joinPath(root, merged.trashPath), joinPath(root, project));
+  const from = joinPath(root, merged.into);
+  const to = joinPath(root, project);
+  const there = new Set((await fs.readDir(from)).map((e) => key(e.name)));
+
+  const moved: MovedFile[] = [];
+  const entries: MetaMap = {};
+  try {
+    for (const file of merged.moved) {
+      if (!there.has(key(file.to))) continue;
+      await fs.rename(joinPath(from, file.to), joinPath(to, file.from));
+      moved.push(file);
+    }
+  } finally {
+    if (moved.length > 0) {
+      await updateMeta(fs, from, (meta) => {
+        for (const file of moved) {
+          if (meta[key(file.to)]) entries[key(file.from)] = meta[key(file.to)];
+          delete meta[key(file.to)];
+        }
+      });
+      await updateMeta(fs, to, (meta) => {
+        Object.assign(meta, entries);
+      });
+    }
+  }
+  return { project, moved };
 }
 
 /* ---------- import ---------- */

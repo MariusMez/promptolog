@@ -8,6 +8,7 @@ import {
   finalizeName,
   importPrompts,
   knownSources,
+  mergeProject,
   META_FILE,
   movePrompt,
   renameProject,
@@ -18,6 +19,7 @@ import {
   setUsed,
   trashProject,
   trashPrompt,
+  unmergeProject,
 } from "../src/lib/library";
 import { INBOX } from "../src/lib/types";
 
@@ -163,6 +165,71 @@ describe("library on disk", () => {
     expect(lib.prompts.map((x) => x.id)).toEqual([`Site web (2)/${kept.fileName}`]);
   });
 
+  it("merges a project into another with what its prompts keep, and can undo", async () => {
+    const kept = await createPrompt(fs, ROOT, "Facturo", "Un prompt", { created: at, named: true });
+    let same = await createPrompt(fs, ROOT, "Facturo app", "Un prompt", { created: at, named: true }); // the file name of `kept`
+    same = await setUsed(fs, ROOT, same, "2026-11-12T08:00:00.000Z");
+    const pasted = await createPrompt(fs, ROOT, "Facturo app", "Un autre", { created: at, imported: true, named: true });
+    await fs.writeTextFile(`${ROOT}/Facturo app/notes.pdf`, "%PDF"); // not a prompt: it follows them all the same
+    await expect(mergeProject(fs, ROOT, INBOX, "Facturo")).rejects.toThrow(/Inbox/);
+    await expect(mergeProject(fs, ROOT, "Facturo", "Facturo")).rejects.toThrow(/itself/);
+
+    const merged = await mergeProject(fs, ROOT, "Facturo app", "Facturo");
+    const renamed = "2026-11-11 1524 un prompt (2).txt";
+    expect(merged).toEqual({
+      project: "Facturo app",
+      into: "Facturo",
+      trashPath: "_trash/Facturo app",
+      moved: [
+        { from: same.fileName, to: renamed },
+        { from: pasted.fileName, to: pasted.fileName },
+        { from: "notes.pdf", to: "notes.pdf" },
+      ],
+    });
+    let lib = await scanLibrary(fs, ROOT);
+    expect(lib.projects).toEqual([INBOX, "Facturo"]);
+    expect(Object.fromEntries(lib.prompts.map((p) => [p.id, [p.body, p.created, p.usedAt, p.imported]]))).toEqual({
+      [kept.id]: ["Un prompt", at.toISOString(), null, false],
+      [`Facturo/${renamed}`]: ["Un prompt", at.toISOString(), "2026-11-12T08:00:00.000Z", false],
+      [`Facturo/${pasted.fileName}`]: ["Un autre", at.toISOString(), null, true],
+    });
+    expect(await fs.readTextFile(`${ROOT}/Facturo/notes.pdf`)).toBe("%PDF");
+    expect((await fs.readDir(`${ROOT}/_trash/Facturo app`)).map((e) => e.name)).toEqual([META_FILE]);
+
+    // Used after the merge: it is still used once the projects are apart again.
+    await setUsed(fs, ROOT, lib.prompts.find((p) => p.fileName === pasted.fileName)!, "2026-11-13T09:00:00.000Z");
+    expect(await unmergeProject(fs, ROOT, merged)).toEqual({ project: "Facturo app", moved: merged.moved });
+    lib = await scanLibrary(fs, ROOT);
+    expect(lib.projects).toEqual([INBOX, "Facturo", "Facturo app"]);
+    expect(Object.fromEntries(lib.prompts.map((p) => [p.id, [p.created, p.usedAt, p.imported]]))).toEqual({
+      [kept.id]: [at.toISOString(), null, false],
+      [same.id]: [at.toISOString(), "2026-11-12T08:00:00.000Z", false],
+      [pasted.id]: [at.toISOString(), "2026-11-13T09:00:00.000Z", true],
+    });
+    expect(await meta("Facturo")).toEqual({ [kept.fileName]: { created: at.toISOString(), usedAt: null } });
+    expect(await fs.exists(`${ROOT}/Facturo app/notes.pdf`)).toBe(true);
+    expect(await fs.exists(`${ROOT}/_trash/Facturo app`)).toBe(false);
+  });
+
+  it("takes merged projects apart without what was deleted since, under another name when theirs is taken", async () => {
+    const a = await createPrompt(fs, ROOT, "Facturo app", "Un prompt", { created: at, named: true });
+    const b = await createPrompt(fs, ROOT, "Facturo app", "Supprimé après la fusion", { created: at, named: true });
+    await createProject(fs, ROOT, "Vide");
+    const empty = await mergeProject(fs, ROOT, "Vide", "Facturo");
+    expect(empty.moved).toEqual([]);
+    expect(await fs.exists(`${ROOT}/Facturo/${META_FILE}`)).toBe(false); // nothing came: nothing to write down
+
+    const merged = await mergeProject(fs, ROOT, "Facturo app", "Facturo");
+    const lib = await scanLibrary(fs, ROOT);
+    await trashPrompt(fs, ROOT, lib.prompts.find((p) => p.fileName === b.fileName)!);
+    await createProject(fs, ROOT, "Facturo app");
+
+    expect(await unmergeProject(fs, ROOT, merged)).toEqual({ project: "Facturo app (2)", moved: [{ from: a.fileName, to: a.fileName }] });
+    const after = await scanLibrary(fs, ROOT);
+    expect(after.projects).toEqual([INBOX, "Facturo", "Facturo app", "Facturo app (2)"]);
+    expect(after.prompts.map((p) => p.id)).toEqual([`Facturo app (2)/${a.fileName}`]);
+  });
+
   it("imports groups, newest last, marked as used when asked", async () => {
     const now = new Date(2026, 10, 11, 16, 0, 0);
     const created = await importPrompts(
@@ -274,6 +341,20 @@ describe("library on disk", () => {
       expect((await sidecar(INBOX)).skipped).toBeUndefined();
       expect(await knownSources(fs, ROOT)).toEqual(ids);
       expect((await scanLibrary(fs, ROOT)).prompts.map((p) => p.sourceId)).toEqual([kept.sourceId]);
+    });
+
+    it("stay out of the next import when their project is merged into another, the deleted ones too", async () => {
+      const [kept, deleted] = await addCaptured(fs, ROOT, [typed(5, "Un prompt", "facturo-app"), typed(6, "Un autre, supprimé avant la fusion", "facturo-app")]);
+      await trashPrompt(fs, ROOT, deleted); // leaves _trash/facturo-app behind
+      const merged = await mergeProject(fs, ROOT, "facturo-app", "Facturo");
+      expect(merged.trashPath).toBe("_trash/facturo-app (2)");
+      expect(await sidecar("Facturo")).toEqual({
+        version: 1,
+        prompts: { [kept.fileName]: expect.objectContaining({ source: "claude-code", sourceId: kept.sourceId }) },
+        skipped: [deleted.sourceId],
+      });
+      expect(await knownSources(fs, ROOT)).toEqual(new Set([kept.sourceId, deleted.sourceId]));
+      expect((await scanLibrary(fs, ROOT)).prompts.map((p) => [p.project, p.sourceId])).toEqual([["Facturo", kept.sourceId]]);
     });
   });
 

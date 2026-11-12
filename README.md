@@ -28,7 +28,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 
 - **Write first.** `⌘N` opens an empty prompt, you type, it is saved as you go. The first line is the title.
 - **Scratchpad.** The box under the list is always there: type an idea, `⌘↵` saves it to the Inbox without leaving the prompt you were reading. From any application, `Ctrl+Alt+N` brings the window forward with the same note in a larger box, ready to type.
-- **Projects.** One folder per project, plus an Inbox for what is not filed yet. Move a prompt with the Project menu above the editor. Rename or delete a project with the links next to its name, above its list.
+- **Projects.** One folder per project, plus an Inbox for what is not filed yet. Move a prompt with the Project menu above the editor. Rename or delete a project with the links next to its name, above its list. "Merge…", next to them, is for a project that exists under several names, after an import for instance: tick the other names, and their prompts move into the project shown, with their dates. Undo is offered.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Search.** `⌘K` (or `⌘⇧F`) searches every project at once, ignoring case and accents.
 - **Already written?** While you write, the footer points to earlier prompts that share most of their vocabulary.
@@ -56,6 +56,7 @@ By default `~/Promptolog` (change it in Settings). The folder must be inside you
 - A new file is first named with its timestamp, then renamed once after its first line when you leave the prompt. Later edits do not rename it.
 - "Delete" moves the file to `_trash/`. The app never erases a prompt that has text.
 - Deleting a project moves its whole folder to `_trash/`, under its own name (or `name (2)` when that one is taken). Move the folder back to bring the project back with its dates.
+- Merging a project into another moves everything in its folder to the folder of the other, a file whose name is taken there as `name (2).txt`. The emptied folder goes to `_trash/`.
 - If you rename a file outside the app, its used date is lost (the prompt shows as "to use"). The date it was written is read back from the timestamp at the start of the file name, so keep that part.
 
 Sync and backup: put the folder in iCloud Drive or Dropbox, or make it a Git repository. The app re-reads the folder each time its window regains focus.
@@ -81,7 +82,7 @@ Of what was typed, an import leaves out:
 
 Prompts typed in a terminal can hold client data that this check does not see. Importing copies them into your prompts folder, which you may be syncing.
 
-A folder goes to the project you chose for it in a review, else to the project named like it, else to the project of the closest folder above it that has one. A worktree (`app/.claude/worktrees/fix`) counts as its repository. Settings lists these choices and lets you change them.
+A folder goes to the project you chose for it in a review, else to the project named like it, else to the project of the closest folder above it that has one. A worktree (`app/.claude/worktrees/fix`) counts as its repository. Settings lists these choices and lets you change them. Merging projects changes them too: a folder that went to a merged project goes to the project that took it.
 
 The files of the tools are not documented formats. Each reader says in its first lines which version it was checked against (`src/lib/sources/`), passes over what it does not understand, and reports in Settings a source it cannot read at all, while the others go on.
 
@@ -90,7 +91,7 @@ The files of the tools are not documented formats. Each reader says in its first
 ```
 src/
   lib/
-    library.ts     the on-disk library: scan, create, save, rename, move, trash, import
+    library.ts     the on-disk library: scan, create, save, rename, move, merge, trash, import
     text.ts        titles, previews, file names, splitting pasted text
     search.ts      search, highlighting, "similar prompt" detection
     keywords.ts    keyword and URL extraction (French + English stop words)
@@ -108,7 +109,7 @@ src/
   useTray.ts       keeps the menu of the menu bar icon in step with the library
   components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, Activity, ImportDialog,
                    and the modal windows built on Modal: SettingsDialog (with SourcesSettings), CaptureDialog,
-                   ConfirmDialog, SourceImportDialog (the review of an import from a tool)
+                   ConfirmDialog, MergeDialog, SourceImportDialog (the review of an import from a tool)
 src-tauri/
   src/lib.rs               registers the plugins, and shows the window again on a Dock click (macOS)
   capabilities/*.json      what the window is allowed to do (files under $HOME, clipboard write,

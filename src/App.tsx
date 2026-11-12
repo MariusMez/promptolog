@@ -4,6 +4,7 @@ import { CaptureDialog } from "./components/CaptureDialog";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { EditorPane } from "./components/EditorPane";
 import { ImportDialog } from "./components/ImportDialog";
+import { MergeDialog } from "./components/MergeDialog";
 import { PromptList } from "./components/PromptList";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
@@ -47,6 +48,8 @@ export default function App() {
   const [activityOpen, setActivityOpen] = useState(false);
   // The project whose deletion waits for a yes.
   const [deleting, setDeleting] = useState<string | null>(null);
+  // The project that others are being merged into.
+  const [mergingInto, setMergingInto] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The quick-capture window: the scratchpad with room to write, for when you come from another application.
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -119,12 +122,14 @@ export default function App() {
     if (latest.current.api.phase !== "ready") return;
     setCaptureOpen(false);
     setImportingFrom(null);
+    setMergingInto(null);
     setSettingsOpen(true);
   }, []);
   const openCapture = useCallback(() => {
     if (latest.current.api.phase !== "ready") return;
     setSettingsOpen(false);
     setImportingFrom(null);
+    setMergingInto(null);
     setCaptureOpen(true);
   }, []);
 
@@ -287,6 +292,14 @@ export default function App() {
           if (lib.prompts.some((p) => p.project === name)) setDeleting(name);
           else void api.removeProject(name);
         }}
+        onMergeInto={
+          lib.projects.some((p) => p !== INBOX && (currentView.kind !== "project" || p !== currentView.name))
+            ? (name) => {
+                dismissToast();
+                setMergingInto(name);
+              }
+            : undefined
+        }
       />
 
       <main className="main">
@@ -380,6 +393,19 @@ export default function App() {
             folder, and moving it back restores the project.
           </p>
         </ConfirmDialog>
+      )}
+
+      {mergingInto && (
+        <MergeDialog
+          lib={lib}
+          into={mergingInto}
+          imports={Object.keys(sources.settings.folders).length > 0}
+          onMerge={(projects) =>
+            // The folders of the other tools that went to a merged project follow it, and come back with an undo.
+            api.mergeProjects(projects, mergingInto, (merged) => sources.refile(lib.projects, merged, mergingInto))
+          }
+          onClose={() => setMergingInto(null)}
+        />
       )}
 
       {settingsOpen && (

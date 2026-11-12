@@ -10,6 +10,7 @@ import {
   finalizeName,
   importPrompts,
   knownSources,
+  mergeProject,
   movePrompt,
   renameProject,
   restoreProject,
@@ -19,8 +20,10 @@ import {
   setUsed,
   trashProject,
   trashPrompt,
+  unmergeProject,
   type CapturedPrompt,
   type ImportGroup,
+  type MergedProject,
 } from "./lib/library";
 import { copyText, getFs, getRoot, saveRoot } from "./lib/platform";
 import { textKey } from "./lib/sources/lines";
@@ -44,6 +47,18 @@ export interface LibraryHolds {
 
 const SAVE_DELAY = 500;
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * `prompts`, with those of `from` whose file is in `moved` now in `to`, under the name `moved` gives them.
+ * Names are compared in NFC: the disk may hand one back in another form than the one it was given.
+ */
+function rehomed(prompts: Prompt[], from: string, to: string, moved: [was: string, is: string][]): Prompt[] {
+  const names = new Map(moved.map(([was, is]) => [was.normalize("NFC"), is]));
+  return prompts.map((p) => {
+    const fileName = p.project === from ? names.get(p.fileName.normalize("NFC")) : undefined;
+    return fileName === undefined ? p : { ...p, project: to, fileName, id: `${to}/${fileName}` };
+  });
+}
 
 /**
  * The library as React state, plus every action the UI can take on it.
@@ -370,6 +385,55 @@ export function useLibrary() {
     [commit, enqueue, flush, notify],
   );
 
+  /**
+   * Merge `projects` into `into`: their prompts move there, and their emptied folders to the trash folder.
+   * `onMerged` is told which projects went in, and may return what else an undo has to put back.
+   */
+  const mergeProjects = useCallback(
+    (projects: string[], into: string, onMerged?: (merged: string[]) => (() => void) | void) => {
+      void flush();
+      return enqueue(async (fs, root) => {
+        const done: MergedProject[] = [];
+        try {
+          for (const project of projects) {
+            const merged = await mergeProject(fs, root, project, into);
+            done.push(merged);
+            commit((l) => ({
+              projects: [...new Set([...l.projects.filter((p) => p !== project), into])].sort(byProject),
+              prompts: rehomed(l.prompts, project, into, merged.moved.map((file) => [file.from, file.to])),
+            }));
+          }
+        } catch (e) {
+          void load(true); // some files moved and others did not: the folders say which
+          throw e;
+        } finally {
+          if (done.length > 0) {
+            const putBack = onMerged?.(done.map((merged) => merged.project));
+            const what = done.length === 1 ? `“${done[0].project}”` : `${done.length} projects`;
+            notify(`${what} merged into “${into}”.`, () => {
+              putBack?.();
+              void enqueue(async (fs2, root2) => {
+                try {
+                  for (const merged of [...done].reverse()) {
+                    const back = await unmergeProject(fs2, root2, merged);
+                    commit((l) => ({
+                      projects: [...new Set([...l.projects, back.project])].sort(byProject),
+                      prompts: rehomed(l.prompts, into, back.project, back.moved.map((file) => [file.to, file.from])),
+                    }));
+                  }
+                } catch (e) {
+                  void load(true);
+                  throw e;
+                }
+              });
+            });
+          }
+        }
+      });
+    },
+    [commit, enqueue, flush, load, notify],
+  );
+
   const importGroups = useCallback(
     async (groups: ImportGroup[], markAsUsed: boolean) => {
       const created = await enqueue((fs, root) => importPrompts(fs, root, groups, { markUsed: markAsUsed }));
@@ -449,6 +513,7 @@ export function useLibrary() {
     addProject,
     renameProject: renameProjectTo,
     removeProject,
+    mergeProjects,
     importGroups,
     importCaptured,
     changeRoot,

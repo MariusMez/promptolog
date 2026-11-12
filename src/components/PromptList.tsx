@@ -25,6 +25,8 @@ interface Props {
   onNew: () => void;
   onRenameProject: (from: string, to: string) => Promise<void>;
   onDeleteProject: (name: string) => void;
+  /** Opens the choice of the projects to merge into this one; absent when there is none to merge. */
+  onMergeInto?: (name: string) => void;
   scratchRef: RefObject<HTMLTextAreaElement | null>;
   /** The scratchpad note, kept by the app because the quick-capture window shows it too. */
   scratch: string;
@@ -184,8 +186,10 @@ export function PromptList(props: Props) {
   };
 
   const heading = view.kind === "all" ? "All prompts" : view.name;
-  // The Inbox is always there: it can be neither renamed nor deleted.
-  const ownProject = !searching && view.kind === "project" && view.name !== INBOX ? view.name : null;
+  // The Inbox is always there: it can be neither renamed nor deleted. Other projects can be merged into it.
+  const project = !searching && view.kind === "project" ? view.name : null;
+  const ownProject = project !== INBOX ? project : null;
+  const { onMergeInto } = props;
 
   return (
     <section className="list-pane" aria-label="Prompts">
@@ -225,20 +229,25 @@ export function PromptList(props: Props) {
           <>
             <h1>{searching ? `${prompts.length} found` : heading}</h1>
             {ownProject && (
-              <>
-                <button
-                  className="link"
-                  onClick={() => {
-                    setName(ownProject);
-                    setRenaming(true);
-                  }}
-                >
-                  Rename
-                </button>
-                <button className="link" title="Delete this project" onClick={() => props.onDeleteProject(ownProject)}>
-                  Delete
-                </button>
-              </>
+              <button
+                className="link"
+                onClick={() => {
+                  setName(ownProject);
+                  setRenaming(true);
+                }}
+              >
+                Rename
+              </button>
+            )}
+            {project && onMergeInto && (
+              <button className="link" title="Bring the prompts of other projects into this one" onClick={() => onMergeInto(project)}>
+                Merge…
+              </button>
+            )}
+            {ownProject && (
+              <button className="link" title="Delete this project" onClick={() => props.onDeleteProject(ownProject)}>
+                Delete
+              </button>
             )}
             {origins.length > 0 && !searching && (
               <select
