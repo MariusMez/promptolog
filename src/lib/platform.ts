@@ -32,6 +32,7 @@ const SCRATCH_KEY = "promptolog.scratchpad";
 const GAP_KEY = "promptolog.sessionGap";
 const THINKING_KEY = "promptolog.ollamaThinking";
 const SOURCES_KEY = "promptolog.sources";
+const LIST_WIDTH_KEY = "promptolog.listWidth";
 
 const remember = (key: string, value: string) => {
   try {
@@ -91,6 +92,13 @@ export const saveSessionGap = (minutes: number) => remember(GAP_KEY, String(minu
 /** Text typed in the scratchpad and not saved yet: kept across restarts. */
 export const getScratch = () => recall(SCRATCH_KEY) ?? "";
 export const saveScratch = (text: string) => remember(SCRATCH_KEY, text);
+
+/** The width the separator gave to the list of prompts, in pixels; null while it was never moved. */
+export function getListWidth(): number | null {
+  const saved = Number(recall(LIST_WIDTH_KEY));
+  return Number.isFinite(saved) && saved > 0 ? saved : null;
+}
+export const saveListWidth = (width: number) => remember(LIST_WIDTH_KEY, String(width));
 
 export async function copyText(text: string): Promise<void> {
   if (inTauri) await writeText(text);

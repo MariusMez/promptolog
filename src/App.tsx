@@ -4,6 +4,7 @@ import { CaptureDialog } from "./components/CaptureDialog";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { EditorPane } from "./components/EditorPane";
 import { ImportDialog } from "./components/ImportDialog";
+import { clampListWidth, LIST_WIDTH } from "./components/ListResizer";
 import { MergeDialog } from "./components/MergeDialog";
 import { PromptList } from "./components/PromptList";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -14,6 +15,7 @@ import {
   chooseFolder,
   closeApp,
   copyText,
+  getListWidth,
   getScratch,
   getSessionGap,
   hideWhenClosed,
@@ -22,6 +24,7 @@ import {
   onQuickCapture,
   onSettingsMenu,
   QUICK_CAPTURE_SHORTCUT,
+  saveListWidth,
   saveScratch,
   saveSessionGap,
 } from "./lib/platform";
@@ -56,6 +59,8 @@ export default function App() {
   // The tool whose prompts are being reviewed before they are imported.
   const [importingFrom, setImportingFrom] = useState<SourceId | null>(null);
   const [sessionGap, setSessionGap] = useState(getSessionGap);
+  // The width of the list, as the separator between it and the editor left it.
+  const [listWidth, setListWidth] = useState(() => clampListWidth(getListWidth() ?? LIST_WIDTH));
   // The scratchpad note, kept between sessions until it is saved as a prompt.
   const [scratch, setScratchText] = useState(getScratch);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -279,6 +284,11 @@ export default function App() {
         onSelect={api.select}
         onCopy={(uid) => void api.copy(uid)}
         onNew={() => newPrompt()}
+        width={listWidth}
+        onWidth={(width) => {
+          setListWidth(width);
+          saveListWidth(width);
+        }}
         scratchRef={scratchRef}
         scratch={scratch}
         onScratch={setScratch}

@@ -230,7 +230,7 @@ input[type="search"],
 
 .app {
   display: grid;
-  grid-template-columns: 216px minmax(280px, 340px) minmax(0, 1fr);
+  grid-template-columns: 216px auto minmax(0, 1fr);
   height: 100%;
 }
 
@@ -341,12 +341,46 @@ input[type="search"],
 /* ---------- prompt list ---------- */
 
 .list-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
+  /* As wide as its separator left it (ListResizer), as long as the sidebar leaves 340px to the editor. */
+  width: clamp(280px, var(--list-width, 340px), calc(100vw - 216px - 340px));
   min-height: 0;
   background: var(--list);
   border-left: 1px solid var(--line);
   border-right: 1px solid var(--line);
+}
+
+/* The separator between the list and the editor: a strip over the border of the list, mostly on the editor's side. */
+.list-resizer {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  right: -6px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.list-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 1px;
+  width: 2px;
+}
+
+.list-resizer:hover::after,
+.list-resizer:focus-visible::after,
+.list-resizer.is-dragging::after {
+  background: var(--accent);
+}
+
+.list-resizer:focus-visible {
+  outline: none;
 }
 
 .list-top {

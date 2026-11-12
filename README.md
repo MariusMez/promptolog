@@ -31,6 +31,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **Projects.** One folder per project, plus an Inbox for what is not filed yet. Move a prompt with the Project menu above the editor. Rename or delete a project with the links next to its name, above its list. "Merge…", next to them, is for a project that exists under several names, after an import for instance: tick the other names, and their prompts move into the project shown, with their dates. Undo is offered.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Search.** `⌘K` (or `⌘⇧F`) searches every project at once, ignoring case and accents.
+- **Room for the list.** Drag the line between the list and the editor to make the list wider or narrower; the width is kept. A double click on the line brings the usual width back.
 - **Already written?** While you write, the footer points to earlier prompts that share most of their vocabulary.
 - **Menu bar icon.** While the app runs, its icon in the menu bar (the system tray on Windows and Linux) lists the newest prompts to use and those used last: choose one to copy it, from any application. "New prompt…" opens the larger scratchpad box. Closing the window does not quit the app: it stays in the menu bar, and the icon (or the Dock, on macOS) opens the window again. Quit with `⌘Q` or "Quit Promptolog" in the icon's menu.
 - **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Prompts imported by pasting are not counted, since nobody knows when they were written.
@@ -107,7 +108,8 @@ src/
   useOllama.ts     detects Ollama and remembers the chosen model
   useSources.ts    the import from other tools: reviewed first, then on its own when the window gets the focus
   useTray.ts       keeps the menu of the menu bar icon in step with the library
-  components/      Sidebar, PromptList (with the scratchpad), EditorPane, TextEditor, Activity, ImportDialog,
+  components/      Sidebar, PromptList (with the scratchpad, and ListResizer, the line that sets its width),
+                   EditorPane, TextEditor, Activity, ImportDialog,
                    and the modal windows built on Modal: SettingsDialog (with SourcesSettings), CaptureDialog,
                    ConfirmDialog, MergeDialog, SourceImportDialog (the review of an import from a tool)
 src-tauri/
@@ -128,6 +130,7 @@ Things you may want to change:
 - Ollama prompts: `IMPROVE_SYSTEM`, `REVIEW_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
 - What an import from a tool leaves out: the shapes of commands and secrets in `src/lib/sources/noise.ts`, and the default shortest prompt, `DEFAULT_MIN_LENGTH` in `src/lib/sources/settings.ts`.
 - How many rows the list shows before "Show more": `PAGE` in `src/components/PromptList.tsx`.
+- How wide the list starts, and how far it can be dragged: `LIST_WIDTH`, `LIST_MIN` and `LIST_MAX` in `src/components/ListResizer.tsx`, with the same figures in the `.list-pane` rule of `src/styles.css`.
 
 ## Known limits of this first version
 

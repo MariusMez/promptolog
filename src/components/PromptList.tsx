@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { MOD } from "../lib/platform";
 import { excerpt } from "../lib/search";
 import { sourceLabel } from "../lib/sources";
 import { previewOf, shortDate, titleOf } from "../lib/text";
 import { INBOX, type Origin, type Prompt, type View } from "../lib/types";
 import { CopyIcon, Marked, StatusMark } from "./bits";
+import { ListResizer } from "./ListResizer";
 
 interface Props {
   view: View;
@@ -27,6 +28,9 @@ interface Props {
   onDeleteProject: (name: string) => void;
   /** Opens the choice of the projects to merge into this one; absent when there is none to merge. */
   onMergeInto?: (name: string) => void;
+  /** How wide the list is, in pixels, and what the separator on its right edge calls when it has changed it. */
+  width: number;
+  onWidth: (width: number) => void;
   scratchRef: RefObject<HTMLTextAreaElement | null>;
   /** The scratchpad note, kept by the app because the quick-capture window shows it too. */
   scratch: string;
@@ -192,7 +196,7 @@ export function PromptList(props: Props) {
   const { onMergeInto } = props;
 
   return (
-    <section className="list-pane" aria-label="Prompts">
+    <section className="list-pane" aria-label="Prompts" style={{ "--list-width": `${props.width}px` } as CSSProperties}>
       <div className="list-top">
         <input
           ref={searchRef}
@@ -300,6 +304,7 @@ export function PromptList(props: Props) {
       </div>
 
       <Scratchpad inputRef={props.scratchRef} text={props.scratch} onText={props.onScratch} onSave={props.onSaveScratch} />
+      <ListResizer width={props.width} onResize={props.onWidth} />
     </section>
   );
 }
