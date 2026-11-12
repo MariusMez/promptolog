@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listModels } from "./lib/ollama";
-import { getSavedModel, httpFetch, saveModel } from "./lib/platform";
+import { listModels, type OllamaTask, type Thinking } from "./lib/ollama";
+import { getSavedModel, getThinking, httpFetch, saveModel, saveThinking } from "./lib/platform";
 
-/** Detects a local Ollama server and remembers which model to use. `models === null` means "not running". */
+/**
+ * Detects a local Ollama server and remembers which model to use, and for which
+ * tasks it may think before answering. `models === null` means "not running".
+ */
 export function useOllama() {
   const [models, setModels] = useState<string[] | null>(null);
   const [model, setModelState] = useState<string>(() => getSavedModel() ?? "");
+  const [thinking, setThinkingState] = useState<Thinking>(getThinking);
   const lastCheck = useRef(0);
 
   const refresh = useCallback(async (force = false) => {
@@ -36,7 +40,13 @@ export function useOllama() {
     saveModel(name);
   }, []);
 
-  return { models, model, setModel, refresh, ready: !!models && models.length > 0 && model !== "" };
+  const setThinking = (task: OllamaTask, allowed: boolean) => {
+    const next = { ...thinking, [task]: allowed };
+    setThinkingState(next);
+    saveThinking(next);
+  };
+
+  return { models, model, setModel, thinking, setThinking, refresh, ready: !!models && models.length > 0 && model !== "" };
 }
 
 export type OllamaApi = ReturnType<typeof useOllama>;

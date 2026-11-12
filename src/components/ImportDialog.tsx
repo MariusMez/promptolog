@@ -68,6 +68,7 @@ export function ImportDialog({ projects, ollama, onImport, onClose }: Props) {
     try {
       const suggested = await groupWithOllama(httpFetch, ollama.model, parts, {
         existingProjects: projects,
+        think: ollama.thinking.group,
         signal: controller.signal,
         onProgress: (done, total) => setProgress({ done, total }),
       });

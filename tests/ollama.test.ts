@@ -10,8 +10,11 @@ import {
 } from "../src/lib/ollama";
 import { INBOX } from "../src/lib/types";
 
-/** A stand-in for Ollama that answers with the response shapes of its API reference. */
-function fakeOllama(reply: (body: any) => string) {
+/**
+ * A stand-in for Ollama that answers with the response shapes of its API reference.
+ * `refusal` is what it answers, when given, to a request that carries the `think` field.
+ */
+function fakeOllama(reply: (body: any) => string, refusal?: { status: number; error?: string }) {
   const calls: { url: string; body: any }[] = [];
   const fetchFn: FetchLike = async (url, init) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -21,6 +24,9 @@ function fakeOllama(reply: (body: any) => string) {
     }
     if (url === `${OLLAMA_URL}/api/chat`) {
       if (body.model === "missing") return Response.json({ error: 'model "missing" not found, try pulling it first' }, { status: 404 });
+      if (refusal && "think" in body) {
+        return refusal.error ? Response.json({ error: refusal.error }, { status: refusal.status }) : new Response("", { status: refusal.status });
+      }
       return Response.json({ model: body.model, message: { role: "assistant", content: reply(body) }, done: true });
     }
     return new Response("not found", { status: 404 });
@@ -43,8 +49,57 @@ describe("Ollama client", () => {
   });
 
   it("reports Ollama's own error message", async () => {
-    const { fetchFn } = fakeOllama(() => "");
+    const { fetchFn, calls } = fakeOllama(() => "");
     await expect(improvePrompt(fetchFn, "missing", "x")).rejects.toThrow(/not found/);
+    expect(calls).toHaveLength(1); // nothing to do with thinking: not asked twice
+  });
+
+  it("asks the model not to think first, unless thinking is allowed", async () => {
+    const { fetchFn, calls } = fakeOllama(() => '{"questions": []}');
+    await improvePrompt(fetchFn, "m", "x");
+    await reviewPrompt(fetchFn, "m", "x");
+    await groupWithOllama(fetchFn, "m", ["a"]);
+    expect(calls.map((c) => c.body.think)).toEqual([false, false, false]);
+
+    calls.length = 0;
+    await improvePrompt(fetchFn, "m", "x", { think: true });
+    await reviewPrompt(fetchFn, "m", "x", { think: true });
+    await groupWithOllama(fetchFn, "m", ["a"], { think: true });
+    expect(calls.map((c) => "think" in c.body)).toEqual([false, false, false]); // left to the model, which thinks if it can
+  });
+
+  it("asks once more, without that field, when Ollama refuses it", async () => {
+    const refusals = [
+      { status: 400, error: '"llama3.2:latest" does not support thinking' },
+      { status: 400 }, // refused as invalid, with no reason given
+      { status: 500, error: "unknown field: think" },
+    ];
+    for (const refusal of refusals) {
+      const { fetchFn, calls } = fakeOllama(() => "Bonjour.", refusal);
+      expect(await improvePrompt(fetchFn, "llama3.2:latest", "bonjour")).toBe("Bonjour.");
+      expect(calls.map((c) => "think" in c.body)).toEqual([true, false]);
+      expect({ ...calls[0].body, think: undefined }).toEqual({ ...calls[1].body, think: undefined }); // the same request otherwise
+    }
+  });
+
+  it("reports the error of the second request when that one fails too", async () => {
+    const fetchFn: FetchLike = async (_url, init) =>
+      "think" in JSON.parse(String(init?.body))
+        ? Response.json({ error: "think is not supported" }, { status: 400 })
+        : Response.json({ error: "out of memory" }, { status: 500 });
+    await expect(improvePrompt(fetchFn, "m", "x")).rejects.toThrow("out of memory");
+  });
+
+  it("does not ask twice for a failure that has another cause", async () => {
+    const { fetchFn, calls } = fakeOllama(() => "", { status: 500, error: "out of memory" });
+    await expect(improvePrompt(fetchFn, "m", "x")).rejects.toThrow("out of memory");
+    expect(calls).toHaveLength(1);
+
+    // With thinking allowed, the field was not sent: there is nothing to take out of the request.
+    const invalid: FetchLike = async () => Response.json({ error: "invalid format schema" }, { status: 400 });
+    let asked = 0;
+    await expect(reviewPrompt((url, init) => (asked++, invalid(url, init)), "m", "x", { think: true })).rejects.toThrow("invalid format schema");
+    expect(asked).toBe(1);
   });
 
   it("asks what is missing from a prompt and returns the questions", async () => {

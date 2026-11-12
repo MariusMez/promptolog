@@ -35,7 +35,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **Menu bar icon.** While the app runs, its icon in the menu bar (the system tray on Windows and Linux) lists the newest prompts to use and those used last: choose one to copy it, from any application. "New prompt…" opens the larger scratchpad box. Closing the window does not quit the app: it stays in the menu bar, and the icon (or the Dock, on macOS) opens the window again. Quit with `⌘Q` or "Quit Promptolog" in the icon's menu.
 - **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Imported prompts are not counted, since nobody knows when they were written.
 - **Import.** Paste the content of one or several editor tabs. It is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing.
-- **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS: the prompts folder, the pause that ends a work session, the Ollama model.
+- **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS: the prompts folder, the pause that ends a work session, the Ollama model, and which of its three actions may let that model think before it answers.
 - **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and the editor footer offers two actions. "What is missing?" lists three to five questions, in the language of the prompt, about what an AI would have to guess; "Add to my prompt" puts them under your text for you to answer in your own words, and `⌘Z` removes them. "Improve with Ollama" suggests a rewrite instead. Neither changes your text until you accept. Nothing is sent outside the machine.
 
 ## Where the data lives
@@ -101,4 +101,5 @@ Things you may want to change:
 - No file watcher: external changes appear when the window regains focus.
 - The library folder must be inside the home folder.
 - The Ollama features were tried against one real model only (`gemma4:31b-mlx`, Ollama 0.40.16), on a few prompts in French and in English; the unit tests use a stand-in server that mimics the documented API.
-- An Ollama answer is not streamed: nothing shows until it is complete. With a model that thinks before answering, "What is missing?" took 20 to 90 seconds on that machine.
+- An Ollama answer is not streamed: nothing shows until it is complete. Unless Settings allow it for an action, the model is asked not to think before answering: that model then answers in 2 to 4 seconds instead of 9 to 110, with questions that are a little less sharp when the prompt is already precise.
+- What a model without thinking answers to that request was not tried. When Ollama refuses it, the app asks once more without it.

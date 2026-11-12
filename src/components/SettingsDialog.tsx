@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { OllamaTask } from "../lib/ollama";
 import { inTauri } from "../lib/platform";
 import type { OllamaApi } from "../useOllama";
 import { Modal } from "./Modal";
@@ -15,6 +16,13 @@ interface Props {
   ollama: OllamaApi;
   onClose: () => void;
 }
+
+/** What the model can be allowed to think about first, under the names these actions have in the app. */
+const THINKING_CHOICES: [OllamaTask, string][] = [
+  ["review", "What is missing?"],
+  ["improve", "Improve with Ollama"],
+  ["group", "Group with Ollama, when importing"],
+];
 
 /** The settings of the app. Each one applies and is saved as soon as it is changed. */
 export function SettingsDialog({ root, onChangeRoot, sessionGap, onSessionGap, ollama, onClose }: Props) {
@@ -94,9 +102,26 @@ export function SettingsDialog({ root, onChangeRoot, sessionGap, onSessionGap, o
           )}
         </div>
         <p className="setting-note">
-          Optional. With an Ollama server running on this computer, a model can suggest a rewrite of a prompt and group
-          the prompts of an import. Nothing leaves the machine.
+          Optional. With an Ollama server running on this computer, a model can say what is missing from a prompt,
+          suggest a rewrite of it, and group the prompts of an import. Nothing leaves the machine.
         </p>
+        {ollama.models !== null && ollama.models.length > 0 && (
+          <>
+            <div className="setting-checks" role="group" aria-labelledby="settings-thinking">
+              <span id="settings-thinking">Let the model think first for</span>
+              {THINKING_CHOICES.map(([task, label]) => (
+                <label key={task} className="check">
+                  <input type="checkbox" checked={ollama.thinking[task]} onChange={(e) => ollama.setThinking(task, e.target.checked)} />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="setting-note">
+              Thinking first can give a sharper answer, and takes several times longer. It changes nothing for a model
+              that does not think.
+            </p>
+          </>
+        )}
       </section>
     </Modal>
   );

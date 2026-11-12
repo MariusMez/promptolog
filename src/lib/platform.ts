@@ -18,7 +18,7 @@ import { SESSION_GAP_MINUTES } from "./activity";
 import type { FsAdapter } from "./fs/types";
 import { joinPath } from "./fs/types";
 import { tauriFs } from "./fs/tauriFs";
-import type { FetchLike } from "./ollama";
+import { OLLAMA_TASKS, type FetchLike, type Thinking } from "./ollama";
 
 export const inTauri = isTauri();
 
@@ -29,6 +29,7 @@ const ROOT_KEY = "promptolog.root";
 const MODEL_KEY = "promptolog.ollamaModel";
 const SCRATCH_KEY = "promptolog.scratchpad";
 const GAP_KEY = "promptolog.sessionGap";
+const THINKING_KEY = "promptolog.ollamaThinking";
 
 const remember = (key: string, value: string) => {
   try {
@@ -61,6 +62,13 @@ export const saveRoot = (path: string) => remember(ROOT_KEY, path);
 
 export const getSavedModel = () => recall(MODEL_KEY);
 export const saveModel = (model: string) => remember(MODEL_KEY, model);
+
+/** What the Ollama model may think about before answering, saved as the names of those tasks. Nothing at first. */
+export function getThinking(): Thinking {
+  const saved = (recall(THINKING_KEY) ?? "").split(",");
+  return { review: saved.includes("review"), improve: saved.includes("improve"), group: saved.includes("group") };
+}
+export const saveThinking = (thinking: Thinking) => remember(THINKING_KEY, OLLAMA_TASKS.filter((task) => thinking[task]).join(","));
 
 /** How many minutes without a new prompt end a work session on the Activity page. */
 export function getSessionGap(): number {

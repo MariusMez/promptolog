@@ -47,9 +47,9 @@ export function EditorPane(props: Props) {
     try {
       let answer: Suggestion;
       if (ask === "questions") {
-        answer = { state: "questions", questions: await reviewPrompt(httpFetch, ollama.model, prompt.body, controller.signal) };
+        answer = { state: "questions", questions: await reviewPrompt(httpFetch, ollama.model, prompt.body, { think: ollama.thinking.review, signal: controller.signal }) };
       } else {
-        const text = await improvePrompt(httpFetch, ollama.model, prompt.body, controller.signal);
+        const text = await improvePrompt(httpFetch, ollama.model, prompt.body, { think: ollama.thinking.improve, signal: controller.signal });
         answer = text ? { state: "ready", text } : { state: "failed", ask, reason: "The model returned nothing." };
       }
       if (!controller.signal.aborted) setSuggestion(answer);

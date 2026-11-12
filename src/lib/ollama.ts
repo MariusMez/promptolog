@@ -3,8 +3,8 @@
  * Nothing leaves the machine. When Ollama is not running, the app hides these
  * features and falls back to keyword grouping.
  *
- * API used: GET /api/tags, POST /api/chat (non-streaming, with a JSON schema in
- * `format` for structured answers).
+ * API used: GET /api/tags, POST /api/chat (non-streaming, without thinking, with
+ * a JSON schema in `format` for structured answers).
  */
 import type { SuggestedGroup } from "./grouping";
 import { cleanProjectName, fold } from "./text";
@@ -26,6 +26,16 @@ export async function listModels(fetchFn: FetchLike, signal?: AbortSignal): Prom
     .sort((a, b) => a.localeCompare(b));
 }
 
+/** What the app asks a model to do. Each can let the model think first, or not: see `Thinking`. */
+export const OLLAMA_TASKS = ["review", "improve", "group"] as const;
+export type OllamaTask = (typeof OLLAMA_TASKS)[number];
+
+/**
+ * The tasks for which the model may think before answering. None by default:
+ * thinking makes a model several times slower, for little gain on answers this short.
+ */
+export type Thinking = Record<OllamaTask, boolean>;
+
 interface ChatRequest {
   model: string;
   system: string;
@@ -33,33 +43,54 @@ interface ChatRequest {
   /** JSON schema the answer must follow. */
   format?: object;
   temperature?: number;
+  /** Let the model think first, when it is one that does. Otherwise it is asked not to. */
+  think?: boolean;
   signal?: AbortSignal;
 }
 
+/** What `improvePrompt` and `reviewPrompt` accept beside the prompt. */
+export interface AskOptions {
+  think?: boolean;
+  signal?: AbortSignal;
+}
+
+/** What Ollama says about a request it refused, or its status when it says nothing. */
+async function problemOf(response: Response): Promise<string> {
+  let detail = "";
+  try {
+    detail = ((await response.json()) as { error?: string }).error ?? "";
+  } catch {
+    /* no JSON body */
+  }
+  return detail || `Ollama answered ${response.status}`;
+}
+
 export async function chat(fetchFn: FetchLike, request: ChatRequest): Promise<string> {
-  const response = await fetchFn(`${OLLAMA_URL}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    signal: request.signal,
-    body: JSON.stringify({
-      model: request.model,
-      messages: [
-        { role: "system", content: request.system },
-        { role: "user", content: request.user },
-      ],
-      stream: false,
-      ...(request.format ? { format: request.format } : {}),
-      options: { temperature: request.temperature ?? 0, num_ctx: 8192 },
-    }),
-  });
+  const ask = (extra: object) =>
+    fetchFn(`${OLLAMA_URL}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: request.signal,
+      body: JSON.stringify({
+        model: request.model,
+        messages: [
+          { role: "system", content: request.system },
+          { role: "user", content: request.user },
+        ],
+        stream: false,
+        ...extra,
+        ...(request.format ? { format: request.format } : {}),
+        options: { temperature: request.temperature ?? 0, num_ctx: 8192 },
+      }),
+    });
+  // Without the field, a model does as it usually does, which is to think when it can.
+  let response = await ask(request.think ? {} : { think: false });
   if (!response.ok) {
-    let detail = "";
-    try {
-      detail = ((await response.json()) as { error?: string }).error ?? "";
-    } catch {
-      /* no JSON body */
-    }
-    throw new Error(detail || `Ollama answered ${response.status}`);
+    const problem = await problemOf(response);
+    // A model or a server may not accept that field. When that can be the reason, ask once more without it.
+    if (request.think || (response.status !== 400 && !/think/i.test(problem))) throw new Error(problem);
+    response = await ask({});
+    if (!response.ok) throw new Error(await problemOf(response));
   }
   const data = (await response.json()) as { message?: { content?: string } };
   return data.message?.content ?? "";
@@ -73,8 +104,8 @@ Keep every fact, name, URL, file path, number and code snippet exactly as writte
 Write in the same language as the original prompt.
 Return only the rewritten prompt as plain text, with no introduction, no commentary and no Markdown formatting.`;
 
-export async function improvePrompt(fetchFn: FetchLike, model: string, text: string, signal?: AbortSignal): Promise<string> {
-  const answer = await chat(fetchFn, { model, system: IMPROVE_SYSTEM, user: text, temperature: 0.2, signal });
+export async function improvePrompt(fetchFn: FetchLike, model: string, text: string, options: AskOptions = {}): Promise<string> {
+  const answer = await chat(fetchFn, { model, system: IMPROVE_SYSTEM, user: text, temperature: 0.2, ...options });
   return answer
     .trim()
     .replace(/^```[a-z]*\n([\s\S]*?)\n```$/i, "$1")
@@ -104,8 +135,8 @@ const MAX_QUESTIONS = 5;
  * Returns short questions in the language of the prompt, or an empty list when
  * nothing is missing. The prompt itself is never rewritten.
  */
-export async function reviewPrompt(fetchFn: FetchLike, model: string, text: string, signal?: AbortSignal): Promise<string[]> {
-  const answer = await chat(fetchFn, { model, system: REVIEW_SYSTEM, user: text, format: REVIEW_FORMAT, temperature: 0.2, signal });
+export async function reviewPrompt(fetchFn: FetchLike, model: string, text: string, options: AskOptions = {}): Promise<string[]> {
+  const answer = await chat(fetchFn, { model, system: REVIEW_SYSTEM, user: text, format: REVIEW_FORMAT, temperature: 0.2, ...options });
   let listed: unknown;
   try {
     listed = (JSON.parse(answer) as { questions?: unknown } | null)?.questions;
@@ -160,6 +191,7 @@ export interface OllamaGroupingOptions {
   existingProjects?: string[];
   /** Called after each batch with the number of prompts filed so far. */
   onProgress?: (done: number, total: number) => void;
+  think?: boolean;
   signal?: AbortSignal;
   batchSize?: number;
 }
@@ -197,7 +229,7 @@ export async function groupWithOllama(
       `Known projects: ${JSON.stringify(names)}\n\nPrompts:\n` +
       batch.map((text, i) => `[${i + 1}] ${shorten(text)}`).join("\n") +
       `\n\nReturn one assignment per prompt, with its number as id.`;
-    const answer = await chat(fetchFn, { model, system: GROUP_SYSTEM, user, format: GROUP_FORMAT, signal: options.signal });
+    const answer = await chat(fetchFn, { model, system: GROUP_SYSTEM, user, format: GROUP_FORMAT, think: options.think, signal: options.signal });
     let assignments: { id?: unknown; project?: unknown }[] = [];
     try {
       const parsed = JSON.parse(answer) as { assignments?: unknown };
