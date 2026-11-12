@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { dayKey } from "../lib/activity";
 import { SOURCES } from "../lib/sources";
 import { shortPath } from "../lib/sources/folders";
@@ -21,15 +21,16 @@ const LONGEST_MINIMUM = 500;
 const many = (count: number, one: string, more = one + "s") => `${count.toLocaleString()} ${count === 1 ? one : more}`;
 
 /** The project of one folder. What is typed is kept when the field is left; an empty field forgets the folder. */
-function FolderProject({ cwd, project, onChange }: { cwd: string; project: string; onChange: (project: string) => void }) {
+function FolderProject({ cwd, project, list, onChange }: { cwd: string; project: string; list: string; onChange: (project: string) => void }) {
   const [name, setName] = useState(project);
+  useEffect(() => setName(project), [project]);
   return (
     <li className="source-map-row">
       <span className="path" title={cwd}>
         {shortPath(cwd)}
       </span>
       <input
-        list="settings-projects"
+        list={list}
         aria-label={`Project for ${shortPath(cwd)}`}
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -40,13 +41,21 @@ function FolderProject({ cwd, project, onChange }: { cwd: string; project: strin
 }
 
 /**
- * The "Sources" part of Settings: the AI tools found on this computer, whether their prompts are imported,
- * and what the imports leave out. Everything applies as soon as it is changed.
+ * The AI tools found on this computer, whether their prompts are imported, and what the imports leave out.
+ * Everything applies as soon as it is changed.
+ *
+ * It is the "Sources" tab of Settings and a tab of the import view, and Settings can be opened over that view:
+ * what is typed in a field is its own until the field is left, and the field follows the setting when that
+ * changes elsewhere.
  */
 export function SourcesSettings({ sources, projects, prompts, onImportFrom }: Props) {
   const { settings, found } = sources;
   const [minLength, setMinLength] = useState(String(settings.minLength));
-  const [excluded, setExcluded] = useState(settings.excluded.join("\n"));
+  const savedExcluded = settings.excluded.join("\n");
+  const [excluded, setExcluded] = useState(savedExcluded);
+  const projectList = useId();
+  useEffect(() => setMinLength(String(settings.minLength)), [settings.minLength]);
+  useEffect(() => setExcluded(savedExcluded), [savedExcluded]);
 
   const typeMinLength = (text: string) => {
     setMinLength(text);
@@ -79,72 +88,76 @@ export function SourcesSettings({ sources, projects, prompts, onImportFrom }: Pr
   const mapped = Object.entries(settings.folders).sort(([a], [b]) => a.localeCompare(b));
 
   return (
-    <section className="setting">
-      <h3>Sources</h3>
-      <p className="setting-note">
-        Promptolog can bring in the prompts you typed in other AI tools, from the history they keep on this computer. It
-        only reads those files, and only keeps what you typed: no answer, no tool output. Nothing leaves this computer.
-      </p>
-      <p className="setting-note">
-        Prompts typed in a terminal can hold passwords, keys or client data. Importing copies them into your prompts
-        folder, which you may be syncing.
-      </p>
-
-      {found === null ? (
-        <p className="setting-note">Looking for them…</p>
-      ) : (
-        readers.map((reader) => {
-          const state = settings.sources[reader.id];
-          return (
-            <div key={reader.id} className="source">
-              <label className="check">
-                <input type="checkbox" role="switch" checked={state.enabled} onChange={(e) => sources.setEnabled(reader.id, e.target.checked)} />
-                <strong>{reader.label}</strong>
-                <span className="path">{reader.reads}</span>
-              </label>
-              {state.enabled && (
-                <div className="source-more">
-                  <div className="setting-row">
-                    <button className="btn" onClick={() => onImportFrom(reader.id)}>
-                      Import now…
-                    </button>
-                    <label className="check" title={state.since === undefined ? "After a first import, which you review" : undefined}>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        checked={state.auto}
-                        disabled={state.since === undefined}
-                        onChange={(e) => sources.setAuto(reader.id, e.target.checked)}
-                      />
-                      Keep importing
-                    </label>
-                  </div>
-                  <p className="setting-note">
-                    {report(reader)}
-                    {state.auto && " New prompts come in when this window gets the focus, without a review."}
-                  </p>
-                  {state.last?.problem && (
-                    <p className="form-problem">
-                      {reader.label} could not be read ({dateTime(new Date(state.last.at).toISOString())}): {state.last.problem}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })
-      )}
-      {found !== null && missing.length > 0 && (
+    <>
+      <section className="setting">
+        <h3>AI tools</h3>
         <p className="setting-note">
-          {readers.length === 0 ? "None of these tools has left a history on this computer: " : "Not found on this computer: "}
-          {missing.join(", ")}.
+          Promptolog can bring in the prompts you typed in other AI tools, from the history they keep on this computer.
+          It only reads those files, and only keeps what you typed: no answer, no tool output. Nothing leaves this
+          computer.
         </p>
-      )}
+        <p className="setting-note">
+          Prompts typed in a terminal can hold passwords, keys or client data. Importing copies them into your prompts
+          folder, which you may be syncing.
+        </p>
+
+        {found === null ? (
+          <p className="setting-note">Looking for them…</p>
+        ) : (
+          readers.map((reader) => {
+            const state = settings.sources[reader.id];
+            return (
+              <div key={reader.id} className="source">
+                <label className="check">
+                  <input type="checkbox" role="switch" checked={state.enabled} onChange={(e) => sources.setEnabled(reader.id, e.target.checked)} />
+                  <strong>{reader.label}</strong>
+                  <span className="path">{reader.reads}</span>
+                </label>
+                {state.enabled && (
+                  <div className="source-more">
+                    <div className="setting-row">
+                      <button className="btn" onClick={() => onImportFrom(reader.id)}>
+                        Import now…
+                      </button>
+                      <label className="check" title={state.since === undefined ? "After a first import, which you review" : undefined}>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={state.auto}
+                          disabled={state.since === undefined}
+                          onChange={(e) => sources.setAuto(reader.id, e.target.checked)}
+                        />
+                        Keep importing
+                      </label>
+                    </div>
+                    <p className="setting-note">
+                      {report(reader)}
+                      {state.auto && " New prompts come in when this window gets the focus, without a review."}
+                    </p>
+                    {state.last?.problem && (
+                      <p className="form-problem">
+                        {reader.label} could not be read ({dateTime(new Date(state.last.at).toISOString())}): {state.last.problem}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+        {found !== null && missing.length > 0 && (
+          <p className="setting-note">
+            {readers.length === 0 ? "None of these tools has left a history on this computer: " : "Not found on this computer: "}
+            {missing.join(", ")}.
+          </p>
+        )}
+      </section>
 
       {anyOn && (
-        <>
+        <section className="setting">
+          <h3>Left out of the imports</h3>
           <label className="setting-row">
-            Leave out what is shorter than
+            What is shorter than
             <input
               type="number"
               min={0}
@@ -176,28 +189,28 @@ export function SourcesSettings({ sources, projects, prompts, onImportFrom }: Pr
             />
           </label>
           <p className="setting-note">What was typed in these folders, or in a folder inside them, stays out.</p>
-
-          {mapped.length > 0 && (
-            <details className="source-map">
-              <summary>The project of each folder ({mapped.length})</summary>
-              <datalist id="settings-projects">
-                {projects.map((project) => (
-                  <option key={project} value={project} />
-                ))}
-              </datalist>
-              <ul>
-                {mapped.map(([cwd, project]) => (
-                  <FolderProject key={cwd} cwd={cwd} project={project} onChange={(name) => sources.setFolder(cwd, name)} />
-                ))}
-              </ul>
-              <p className="setting-note">
-                New prompts from a folder go to its project. From a folder that has none, or whose project is gone, they
-                go to the Inbox. Empty a field to forget the folder.
-              </p>
-            </details>
-          )}
-        </>
+        </section>
       )}
-    </section>
+
+      {anyOn && mapped.length > 0 && (
+        <details className="source-map">
+          <summary>The project of each folder ({mapped.length})</summary>
+          <datalist id={projectList}>
+            {projects.map((project) => (
+              <option key={project} value={project} />
+            ))}
+          </datalist>
+          <ul>
+            {mapped.map(([cwd, project]) => (
+              <FolderProject key={cwd} cwd={cwd} project={project} list={projectList} onChange={(name) => sources.setFolder(cwd, name)} />
+            ))}
+          </ul>
+          <p className="setting-note">
+            New prompts from a folder go to its project. From a folder that has none, or whose project is gone, they go to
+            the Inbox. Empty a field to forget the folder.
+          </p>
+        </details>
+      )}
+    </>
   );
 }

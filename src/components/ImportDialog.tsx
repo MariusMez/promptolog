@@ -3,16 +3,33 @@ import { suggestGroups, type SuggestedGroup } from "../lib/grouping";
 import type { ImportGroup } from "../lib/library";
 import { groupWithOllama } from "../lib/ollama";
 import { httpFetch } from "../lib/platform";
+import type { SourceId } from "../lib/sources/types";
 import { fold, previewOf, splitPrompts, titleOf } from "../lib/text";
-import { INBOX } from "../lib/types";
+import { INBOX, type Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
+import type { SourcesApi } from "../useSources";
+import { SourcesSettings } from "./SourcesSettings";
+import { panelOf, Tabs } from "./Tabs";
 
 interface Props {
   projects: string[];
+  /** The library, for what the other tab says of each tool. */
+  prompts: Prompt[];
   ollama: OllamaApi;
+  sources: SourcesApi;
   onImport: (groups: ImportGroup[], markUsed: boolean) => Promise<number>;
+  /** Open the review of an import from this tool, which takes the place of this window. */
+  onImportFrom: (source: SourceId) => void;
   onClose: () => void;
 }
+
+/** Where the prompts come from. The title of the window goes before: "Import prompts", "From pasted text". */
+type From = "paste" | "tools";
+
+const TABS: [From, string][] = [
+  ["paste", "From pasted text"],
+  ["tools", "From other tools"],
+];
 
 interface Group {
   key: number;
@@ -27,9 +44,13 @@ const withKeys = (groups: SuggestedGroup[]): Group[] => groups.map((g) => ({ key
  * Onboarding and bulk import in two steps:
  * 1. paste text copied from an editor – it is split into prompts on blank lines;
  * 2. review the suggested projects: rename, move prompts, merge, then import.
+ *
+ * The first step has a second tab for the prompts typed in other AI tools: the "Sources" of Settings, which
+ * have a review of their own.
  */
-export function ImportDialog({ projects, ollama, onImport, onClose }: Props) {
+export function ImportDialog({ projects, prompts, ollama, sources, onImport, onImportFrom, onClose }: Props) {
   const [step, setStep] = useState<"paste" | "review">("paste");
+  const [from, setFrom] = useState<From>("paste");
   const [text, setText] = useState("");
   const [blankLines, setBlankLines] = useState(2);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -40,6 +61,7 @@ export function ImportDialog({ projects, ollama, onImport, onClose }: Props) {
   const [importing, setImporting] = useState(false);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const request = useRef<AbortController | null>(null);
+  const paste = useRef<HTMLTextAreaElement>(null);
 
   const parts = useMemo(() => splitPrompts(text, blankLines), [text, blankLines]);
 
@@ -51,6 +73,11 @@ export function ImportDialog({ projects, ollama, onImport, onClose }: Props) {
       request.current?.abort();
     };
   }, [onClose]);
+
+  // The text is where one types when the window opens and on the way back from the review, not at each change of tab.
+  useEffect(() => {
+    if (step === "paste") paste.current?.focus();
+  }, [step]);
 
   const review = () => {
     setGroups(withKeys(suggestGroups(parts, { existingProjects: projects })));
@@ -114,7 +141,7 @@ export function ImportDialog({ projects, ollama, onImport, onClose }: Props) {
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="import-title">
-        <header className="dialog-head">
+        <header className={"dialog-head" + (step === "paste" ? " with-tabs" : "")}>
           <h2 id="import-title">{step === "paste" ? "Import prompts" : `Review ${parts.length} prompts`}</h2>
           <button className="btn quiet" onClick={onClose}>
             Close
@@ -123,36 +150,47 @@ export function ImportDialog({ projects, ollama, onImport, onClose }: Props) {
 
         {step === "paste" ? (
           <>
-            <div className="dialog-body">
-              <p className="dialog-intro">
-                Paste what you have: a whole editor tab, or several one after the other. Each block of text separated by
-                blank lines becomes one prompt.
-              </p>
-              <textarea
-                className="paste"
-                autoFocus
-                spellCheck={false}
-                placeholder="Paste your prompts here"
-                aria-label="Text to import"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
+            <Tabs name="import" tabs={TABS} tab={from} onTab={setFrom} labelledBy="import-title" />
+            <div className="dialog-panel" {...panelOf("import", from)}>
+              {from === "paste" ? (
+                <>
+                  <div className="dialog-body">
+                    <p className="dialog-intro">
+                      Paste what you have: a whole editor tab, or several one after the other. Each block of text
+                      separated by blank lines becomes one prompt.
+                    </p>
+                    <textarea
+                      ref={paste}
+                      className="paste"
+                      spellCheck={false}
+                      placeholder="Paste your prompts here"
+                      aria-label="Text to import"
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                    />
+                  </div>
+                  <footer className="dialog-foot">
+                    <label className="field">
+                      <span className="field-label">A new prompt starts after</span>
+                      <select value={blankLines} onChange={(e) => setBlankLines(Number(e.target.value))}>
+                        <option value={1}>1 blank line</option>
+                        <option value={2}>2 blank lines</option>
+                        <option value={3}>3 blank lines</option>
+                      </select>
+                    </label>
+                    <span className="spacer" />
+                    <span className="count">{parts.length === 1 ? "1 prompt found" : `${parts.length} prompts found`}</span>
+                    <button className="btn primary" disabled={parts.length === 0} onClick={review}>
+                      Suggest projects
+                    </button>
+                  </footer>
+                </>
+              ) : (
+                <div className="dialog-body sources">
+                  <SourcesSettings sources={sources} projects={projects} prompts={prompts} onImportFrom={onImportFrom} />
+                </div>
+              )}
             </div>
-            <footer className="dialog-foot">
-              <label className="field">
-                <span className="field-label">A new prompt starts after</span>
-                <select value={blankLines} onChange={(e) => setBlankLines(Number(e.target.value))}>
-                  <option value={1}>1 blank line</option>
-                  <option value={2}>2 blank lines</option>
-                  <option value={3}>3 blank lines</option>
-                </select>
-              </label>
-              <span className="spacer" />
-              <span className="count">{parts.length === 1 ? "1 prompt found" : `${parts.length} prompts found`}</span>
-              <button className="btn primary" disabled={parts.length === 0} onClick={review}>
-                Suggest projects
-              </button>
-            </footer>
           </>
         ) : (
           <>

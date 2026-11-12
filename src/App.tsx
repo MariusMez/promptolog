@@ -7,7 +7,7 @@ import { ImportDialog } from "./components/ImportDialog";
 import { clampListWidth, LIST_WIDTH } from "./components/ListResizer";
 import { MergeDialog } from "./components/MergeDialog";
 import { PromptList } from "./components/PromptList";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { SourceImportDialog } from "./components/SourceImportDialog";
 import {
@@ -54,6 +54,8 @@ export default function App() {
   // The project that others are being merged into.
   const [mergingInto, setMergingInto] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Kept while Settings is closed: it opens again on the tab it was left on.
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   // The quick-capture window: the scratchpad with room to write, for when you come from another application.
   const [captureOpen, setCaptureOpen] = useState(false);
   // The tool whose prompts are being reviewed before they are imported.
@@ -137,6 +139,13 @@ export default function App() {
     setMergingInto(null);
     setCaptureOpen(true);
   }, []);
+  // The review of an import from a tool takes the place of the window it was asked from: Settings, or the import view.
+  const reviewFrom = (source: SourceId) => {
+    setSettingsOpen(false);
+    setImportOpen(false);
+    api.dismissToast();
+    setImportingFrom(source);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -420,6 +429,8 @@ export default function App() {
 
       {settingsOpen && (
         <SettingsDialog
+          tab={settingsTab}
+          onTab={setSettingsTab}
           root={api.root}
           onChangeRoot={pickFolder}
           sessionGap={sessionGap}
@@ -431,11 +442,7 @@ export default function App() {
           sources={sources}
           projects={lib.projects}
           prompts={lib.prompts}
-          onImportFrom={(source) => {
-            setSettingsOpen(false);
-            dismissToast();
-            setImportingFrom(source);
-          }}
+          onImportFrom={reviewFrom}
           onClose={() => setSettingsOpen(false)}
         />
       )}
@@ -463,7 +470,10 @@ export default function App() {
       {importOpen && (
         <ImportDialog
           projects={lib.projects}
+          prompts={lib.prompts}
           ollama={ollama}
+          sources={sources}
+          onImportFrom={reviewFrom}
           onClose={() => setImportOpen(false)}
           onImport={async (groups, markUsed) => {
             const count = await api.importGroups(groups, markUsed);

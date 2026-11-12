@@ -1299,18 +1299,68 @@ details[open] > summary.session::after {
   overflow-wrap: anywhere;
 }
 
-.settings {
-  width: min(520px, calc(100% - 32px));
+/* A row of tabs over the one panel they fill: Settings, and the first step of the import. */
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
 }
 
+.tab {
+  height: 32px;
+  margin-bottom: -1px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
+}
+
+.tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.settings {
+  width: min(660px, calc(100% - 32px));
+}
+
+/* The same size for every tab: the tabs stay where they are, and a long one scrolls under them. */
 .settings .modal-box {
-  gap: 20px;
+  height: min(600px, calc(100vh - 48px));
+  gap: 0;
 }
 
 .settings-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.settings .tabs {
+  margin: 8px -18px 0;
+}
+
+.settings-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin: 0 -18px -18px;
+  padding: 18px;
+  overflow-y: auto;
 }
 
 .setting {
@@ -1351,6 +1401,7 @@ details[open] > summary.session::after {
 }
 
 .setting-note {
+  max-width: 76ch;
   color: var(--muted);
   font-size: 12.5px;
 }
@@ -1360,7 +1411,6 @@ details[open] > summary.session::after {
   flex-direction: column;
   align-items: flex-start;
   gap: 5px;
-  margin-top: 6px;
 }
 
 /* The tools prompts are imported from, in Settings. */
@@ -1401,10 +1451,6 @@ details[open] > summary.session::after {
   background: var(--sheet);
   font: 12.5px/1.5 var(--mono);
   resize: vertical;
-}
-
-.source-map {
-  margin-top: 6px;
 }
 
 .source-map summary,
@@ -1621,6 +1667,29 @@ details[open] > summary.session::after {
 .dialog-head h2 {
   font-size: 15px;
   font-weight: 700;
+}
+
+/* The line under the head is the one of the tabs. */
+.dialog-head.with-tabs {
+  padding-bottom: 8px;
+  border-bottom: 0;
+}
+
+.dialog-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The sources as in Settings, no wider: their rows have a name at one end and a field at the other. */
+.dialog-body.sources {
+  gap: 22px;
+  padding-block: 18px;
+}
+
+.dialog-body.sources > * {
+  max-width: 624px;
 }
 
 .dialog-foot {
