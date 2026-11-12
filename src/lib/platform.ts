@@ -19,6 +19,7 @@ import type { FsAdapter } from "./fs/types";
 import { joinPath } from "./fs/types";
 import { tauriFs } from "./fs/tauriFs";
 import { OLLAMA_TASKS, type FetchLike, type Thinking } from "./ollama";
+import { parseSettings, type SourcesSettings } from "./sources/settings";
 
 export const inTauri = isTauri();
 
@@ -30,6 +31,7 @@ const MODEL_KEY = "promptolog.ollamaModel";
 const SCRATCH_KEY = "promptolog.scratchpad";
 const GAP_KEY = "promptolog.sessionGap";
 const THINKING_KEY = "promptolog.ollamaThinking";
+const SOURCES_KEY = "promptolog.sources";
 
 const remember = (key: string, value: string) => {
   try {
@@ -59,6 +61,15 @@ export async function getRoot(): Promise<string> {
   return recall(ROOT_KEY) ?? joinPath(await homeDir(), "Promptolog");
 }
 export const saveRoot = (path: string) => remember(ROOT_KEY, path);
+
+/** The home folder, where the other AI tools keep their history (see lib/sources). */
+export async function getHome(): Promise<string> {
+  return inTauri ? homeDir() : (await import("./fs/demo")).DEMO_HOME;
+}
+
+/** Which tools prompts are imported from, and what the imports remember (see lib/sources/settings.ts). */
+export const getSources = () => parseSettings(recall(SOURCES_KEY));
+export const saveSources = (settings: SourcesSettings) => remember(SOURCES_KEY, JSON.stringify(settings));
 
 export const getSavedModel = () => recall(MODEL_KEY);
 export const saveModel = (model: string) => remember(MODEL_KEY, model);

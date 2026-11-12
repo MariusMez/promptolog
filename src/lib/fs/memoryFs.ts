@@ -44,6 +44,11 @@ export function createMemoryFs(now: () => number = Date.now): FsAdapter & { dump
       if (node.content === null) throw new Error(`Is a directory: ${path}`);
       return node.content;
     },
+    async *readLines(path) {
+      const lines = (await fs.readTextFile(path)).split("\n");
+      if (lines[lines.length - 1] === "") lines.pop(); // the end of the last line starts no new one
+      yield* lines;
+    },
     async writeTextFile(path, content) {
       const p = norm(path);
       if (need(parentOf(p)).content !== null) throw new Error(`Not a directory: ${parentOf(p)}`);
@@ -84,7 +89,7 @@ export function createMemoryFs(now: () => number = Date.now): FsAdapter & { dump
     },
     async stat(path) {
       const node = need(path);
-      return { mtime: node.mtime, birthtime: node.birthtime };
+      return { mtime: node.mtime, birthtime: node.birthtime, size: new TextEncoder().encode(node.content ?? "").length };
     },
     dump() {
       const out: Record<string, string | null> = {};

@@ -25,6 +25,7 @@ npx vitest                               # watch mode
 
 - There is no linter or formatter. `tsc` in strict mode with `noUnusedLocals` / `noUnusedParameters` is the only static check, so an unused import fails `npm run build`. The `eslint-disable-next-line react-hooks/exhaustive-deps` comments mark intent; ESLint is not installed.
 - `tsconfig.json` includes only `src/`, so `tests/` is executed by Vitest but never type-checked.
+- `tests/source-files/` holds small history files in the layout of each AI tool, malformed lines included; `tests/sources.test.ts` loads them into the memory adapter.
 - Vitest has no config of its own and runs in the Node environment (no DOM). Tests cover `src/lib/` only; the hooks and components have none, so check UI changes with `npm run dev`.
 
 ## Architecture
@@ -34,15 +35,16 @@ npx vitest                               # watch mode
 Layers, bottom to top:
 
 1. `src/lib/fs/`: `FsAdapter`, a small file-system interface with two implementations, `tauriFs` (real disk) and `createMemoryFs()` (tests and browser preview). A new method must be added to both, plus the matching `fs:allow-*` permission.
-2. `src/lib/library.ts`: stateless functions `(fs, root, …)` for every on-disk operation. Together with `text.ts`, `search.ts`, `keywords.ts`, `grouping.ts`, `activity.ts` and `ollama.ts`, it has no Tauri, DOM or React imports. Keep it that way: it is what lets the tests run in Node against the memory adapter.
-3. `src/lib/platform.ts`: the only module, with `fs/tauriFs.ts`, that imports `@tauri-apps/*`. Each function branches on `inTauri` and falls back to a web API or a no-op, which keeps `npm run dev` working in a plain browser. It also owns the localStorage-backed settings (library root, Ollama model and what it may think about, session pause, scratchpad draft).
-4. `src/useLibrary.ts`: the one stateful hook, holding the library and every action the UI can take on it. `src/useOllama.ts` detects the local server; `src/useTray.ts` keeps the menu of the menu bar icon in step with the prompts.
+2. `src/lib/library.ts`: stateless functions `(fs, root, …)` for every on-disk operation. Together with `text.ts`, `search.ts`, `keywords.ts`, `grouping.ts`, `activity.ts`, `ollama.ts` and everything in `sources/`, it has no Tauri, DOM or React imports. Keep it that way: it is what lets the tests run in Node against the memory adapter.
+3. `src/lib/platform.ts`: the only module, with `fs/tauriFs.ts`, that imports `@tauri-apps/*`. Each function branches on `inTauri` and falls back to a web API or a no-op, which keeps `npm run dev` working in a plain browser. It also owns the localStorage-backed settings (library root, Ollama model and what it may think about, session pause, scratchpad draft, sources).
+4. `src/useLibrary.ts`: the one stateful hook, holding the library and every action the UI can take on it. `src/useOllama.ts` detects the local server; `src/useTray.ts` keeps the menu of the menu bar icon in step with the prompts; `src/useSources.ts` imports the prompts typed in other tools.
 5. `src/App.tsx` and `src/components/`: receive data and callbacks from the hooks. `App` owns the view, the search query and the global shortcuts.
 
 ### On-disk invariants (`library.ts`)
 
 - A prompt file holds the prompt text and nothing else: never add front matter or metadata to it. Created and used dates live in a per-folder sidecar, `_promptolog.json`, keyed by NFC-normalised file name. Sidecar entries are built by `entryOf`: a new per-prompt field goes there, or it is lost on move, restore and rename.
-- `created` is the moment a prompt was first written and never changes afterwards; the activity figures are built on it. An import cannot know it, so it stores the import date with `imported: true`, and `activity.ts` leaves those prompts out. When the sidecar has no entry, the scan reads the date from the timestamp in the file name before falling back to the file's own dates.
+- `created` is the moment a prompt was first written and never changes afterwards; the activity figures are built on it. A pasted import cannot know it, so it stores the import date with `imported: true`, and `activity.ts` leaves those prompts out. A prompt brought in from another tool has its own date and is not `imported`: it has `source` and `sourceId` instead. When the sidecar has no entry, the scan reads the date from the timestamp in the file name before falling back to the file's own dates.
+- The sidecar also holds `skipped`, the `sourceId`s of prompts deleted from the folder, so that the next import does not bring them back. `knownSources` is what an import must leave out: every entry's `sourceId` plus every `skipped` list. `trashProject` hands the ids of the project to the sidecar of the Inbox, since the project's own sidecar leaves with its folder.
 - Any operation that creates, renames, moves or removes a prompt file must also update the sidecar(s) through `updateMeta`, a per-folder read-modify-write queue.
 - Names starting with `.` or `_` are invisible to the scan (`_trash/`, `_promptolog.json`, `.git`). Only `.txt` and `.md` files are prompts.
 - The app never erases a prompt that has text. "Delete" is `trashPrompt`, a move to `_trash/<project>/`; `fs.remove` is called only by `discardIfEmpty`. Deleting a project is `trashProject`: one rename of its folder, sidecar included, into `_trash/`, so that `restoreProject` (or moving the folder back by hand) brings everything back.
@@ -61,6 +63,17 @@ Layers, bottom to top:
 - `settle(uid)` runs when the selection leaves a prompt: discard it if empty, otherwise finalize its name.
 - An error inside the queue becomes a toast and the call resolves to `undefined`; callers test for that instead of catching. Two exceptions: `addProject` and `renameProject` throw so the form can show the message, and the first load shows a full-page error.
 - There is no file watcher. The library is rescanned when the window regains focus (at most every 3 s), and text still in `pending` wins over what was read from disk.
+
+### Prompts from other tools (`lib/sources/`, `useSources.ts`)
+
+- One reader per tool (`claudeCode.ts`, `codex.ts`, `geminiCli.ts`), each a `SourceReader` turning the tool's files into `SourcePrompt[]` (`text`, `date`, `cwd`, `sourceId`). The comment at the top of each says which layout it reads and which version it was checked against: update it with the code. A reader counts what it does not understand (`unreadable`) and throws `FormatError` only when it understands nothing.
+- A new source needs: its id in `SOURCE_IDS` (`types.ts`), its reader in `SOURCES` (`index.ts`), and its files in `src-tauri/capabilities/default.json`. The tools' folders start with a dot, which `$HOME/**` does not match on macOS and Linux, so each file is named on the commands that read (`read-dir`, `read-text-file`, `read-text-file-lines`, `exists`, `stat`) and on no other: this is what makes the import read-only. Do not widen these scopes or attach them to `fs:scope`.
+- `linesOf` reads a file at once up to 32 MB and line by line above (`FsAdapter.readLines`, one call to Rust per line, about 0.3 ms each): never read a session file with `readTextFile` directly.
+- `noise.ts` says what is left out (commands, short replies, injected text, secrets), `folders.ts` maps a working directory to a project, and `plan.ts` puts them together: `planImport` for the review, `automaticChoice` for the import without one. All pure and tested.
+- Writing goes through `importCaptured` of `useLibrary`, which takes a function: it is called inside the disk queue with what the library holds (`known`, `texts`, `projects`) and returns the prompts to add. The review calls it with a function that returns nothing, to learn the same things.
+- Per source, the settings remember `since` (the date of the newest prompt seen) and `checkedAt` (when the files were last read). The automatic import only takes prompts newer than `since` minus an hour, from files changed after `checkedAt`; it runs after the rescan on window focus, and never before a first, reviewed, import. A folder unticked in the review is added to the excluded folders.
+- The browser preview has a home folder of its own (`DEMO_HOME` in `fs/demo.ts`) with an invented Claude Code history, so the review and the automatic import can be tried with `npm run dev`. Reading the real files can only be checked in `npm run tauri dev`.
+- `PromptList` renders `PAGE` rows at a time: a history of thousands of prompts is re-rendered at every keystroke otherwise.
 
 ### Other cross-file facts
 

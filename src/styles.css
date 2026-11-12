@@ -201,6 +201,7 @@ input[type="search"],
 .new-project input,
 .rename input,
 .setting-row input,
+.source-map-row input,
 .group-name {
   height: 28px;
   border: 1px solid var(--line);
@@ -397,6 +398,31 @@ input[type="search"],
   min-height: 0;
   overflow-y: auto;
   padding-bottom: 12px;
+}
+
+/* Which prompts the list keeps, by the tool they were typed in. */
+.list-head .origin {
+  margin-left: auto;
+  align-self: center;
+  width: auto;
+  max-width: 132px;
+}
+
+.rows-more {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 10px 14px 0;
+  padding: 7px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.rows-more:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .rows-heading {
@@ -1247,6 +1273,14 @@ details[open] > summary.session::after {
   width: 68px;
 }
 
+/* A switch in a row is not one of its text fields. */
+.setting-row input[type="checkbox"] {
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: 0;
+}
+
 .setting-note {
   color: var(--muted);
   font-size: 12.5px;
@@ -1258,6 +1292,197 @@ details[open] > summary.session::after {
   align-items: flex-start;
   gap: 5px;
   margin-top: 6px;
+}
+
+/* The tools prompts are imported from, in Settings. */
+.source {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.source .path {
+  color: var(--muted);
+}
+
+.source-more {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 22px;
+}
+
+.source-more .setting-row {
+  gap: 14px;
+}
+
+.setting-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.source-excluded {
+  height: 62px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+  font: 12.5px/1.5 var(--mono);
+  resize: vertical;
+}
+
+.source-map {
+  margin-top: 6px;
+}
+
+.source-map summary,
+.source-secrets summary,
+.source-folder-prompts summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.source-map ul {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 8px 0;
+  padding: 0;
+}
+
+.source-map-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.source-map-row .path {
+  flex: 1;
+  min-width: 0;
+}
+
+.source-map-row input {
+  flex: none;
+  width: 190px;
+}
+
+/* ---------- review of an import from another tool ---------- */
+
+.source-import {
+  width: min(860px, calc(100% - 32px));
+}
+
+.source-import .modal-box {
+  max-height: min(760px, calc(100vh - 48px));
+  gap: 12px;
+}
+
+.source-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.source-secrets ul,
+.source-folder-prompts ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0 2px;
+  padding: 0;
+}
+
+.source-secrets li,
+.source-folder-prompts li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-secrets .count,
+.source-folder-prompts .count {
+  display: inline-block;
+  min-width: 92px;
+  font-size: 12.5px;
+}
+
+.source-folders {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 -18px;
+  padding: 12px 18px;
+  border-block: 1px solid var(--line);
+  background: var(--list);
+  overflow-y: auto;
+}
+
+.source-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sheet);
+}
+
+.source-folder.is-out {
+  background: none;
+}
+
+.source-folder.is-out .path,
+.source-folder.is-out .count {
+  color: var(--faint);
+}
+
+.source-folder-name {
+  min-width: 0;
+}
+
+.source-folder-name .path {
+  font-weight: 600;
+}
+
+.source-folder-project {
+  grid-column: 1 / -1;
+}
+
+.source-folder-project .group-name {
+  flex: none;
+  width: 240px;
+  font-weight: 400;
+}
+
+.source-folder-project .hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.source-folder-prompts {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.source-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.source-foot-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 54ch;
 }
 
 .capture {

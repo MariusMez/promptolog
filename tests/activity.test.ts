@@ -32,6 +32,9 @@ describe("activity", () => {
     const imported = at(2026, 11, 9, 8, 0, { imported: true });
     const broken = at(2026, 11, 9, 8, 0, { created: "pas une date" });
     expect(writtenPrompts([...all, imported, broken])).toEqual([...morning, ...afternoon, ...late]);
+    // A prompt typed in another tool was brought in with its own date: it counts.
+    const typedElsewhere = at(2026, 11, 9, 8, 0, { source: "claude-code", sourceId: "claude-code:aaaaaaaa:1" });
+    expect(writtenPrompts([...all, typedElsewhere])[0]).toBe(typedElsewhere);
   });
 
   it("cuts the prompts into sessions where an hour passes without a new one", () => {

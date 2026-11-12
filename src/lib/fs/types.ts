@@ -9,11 +9,15 @@ export interface FsStat {
   /** Milliseconds since epoch, or null when the platform does not report it. */
   mtime: number | null;
   birthtime: number | null;
+  /** In bytes. */
+  size: number;
 }
 
 export interface FsAdapter {
   readDir(path: string): Promise<FsEntry[]>;
   readTextFile(path: string): Promise<string>;
+  /** The lines of a text file, one at a time: a file of any size can be read without holding it whole. */
+  readLines(path: string): AsyncIterable<string>;
   writeTextFile(path: string, content: string): Promise<void>;
   /** Creates parent folders too; no error if the folder already exists. */
   mkdir(path: string): Promise<void>;

@@ -1,0 +1,10 @@
+{"display": "/model", "pastedContents": {}, "timestamp": 1794268801000, "project": "/Users/me/dev/facturo", "sessionId": "aaaaaaaa-1111-4222-8333-444444444444"}
+{"display": "Ajoute la numérotation automatique des avoirs, à la suite de celle des factures.", "pastedContents": {}, "timestamp": 1794268802000, "project": "/Users/me/dev/facturo", "sessionId": "aaaaaaaa-1111-4222-8333-444444444444"}
+{"display": "Le total d'un avoir doit être négatif dans l'export :\n[Pasted text #1 +2 lines]", "pastedContents": {"1": {"id": 1, "type": "text", "content": "AV-0012;-120,00\r\nAV-0013;-48,50"}}, "timestamp": 1794268803000, "project": "/Users/me/dev/facturo", "sessionId": "aaaaaaaa-1111-4222-8333-444444444444"}
+{"display": "[Pasted text #1 +3 lines] puis [Pasted text #2 +40 lines]", "pastedContents": {"1": {"id": 1, "type": "text", "contentHash": "1a2b3c4d5e6f7a8b"}, "2": {"id": 2, "type": "text", "contentHash": "ffffffffffffffff"}}, "timestamp": 1794268804000, "project": "/Users/me/dev/serveurs", "sessionId": "bbbbbbbb-1111-4222-8333-444444444444"}
+{"display": "une ligne coupée par un arrêt bru
+{"type": "summary", "text": "une ligne d'une autre sorte"}
+
+{"display": "Ajoute la numérotation automatique des avoirs, à la suite de celle des factures.", "pastedContents": {}, "timestamp": 1794268802000, "project": "/Users/me/dev/facturo", "sessionId": "aaaaaaaa-1111-4222-8333-444444444444"}
+{"display": "oui", "pastedContents": {}, "timestamp": 1794268805000, "project": "/Users/me/dev/serveurs"}
+{"display": "[Image #1] Refais cet écran avec les mêmes couleurs.", "pastedContents": {}, "timestamp": 1794268806000, "project": "/Users/me/dev/facturo/.claude/worktrees/ecran", "sessionId": "cccccccc-1111-4222-8333-444444444444"}

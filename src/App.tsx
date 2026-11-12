@@ -7,6 +7,7 @@ import { ImportDialog } from "./components/ImportDialog";
 import { PromptList } from "./components/PromptList";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
+import { SourceImportDialog } from "./components/SourceImportDialog";
 import {
   bringToFront,
   chooseFolder,
@@ -24,16 +25,22 @@ import {
   saveSessionGap,
 } from "./lib/platform";
 import { findSimilar, queryTerms, searchPrompts } from "./lib/search";
-import { INBOX, type View } from "./lib/types";
+import { readerOf } from "./lib/sources";
+import type { SourceId } from "./lib/sources/types";
+import { INBOX, type Origin, type View } from "./lib/types";
 import { useLibrary } from "./useLibrary";
 import { useOllama } from "./useOllama";
+import { useSources } from "./useSources";
 import { useTray } from "./useTray";
 
 export default function App() {
   const api = useLibrary();
   const ollama = useOllama();
+  const sources = useSources(api.importCaptured);
   const { lib } = api;
   const [view, setView] = useState<View>({ kind: "all" });
+  // Which prompts the list keeps, by where they were typed: all of them, those written here, or those of one tool.
+  const [origin, setOrigin] = useState<Origin>("all");
   const [query, setQuery] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   // The activity page takes the place of the editor while no prompt is open.
@@ -43,6 +50,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The quick-capture window: the scratchpad with room to write, for when you come from another application.
   const [captureOpen, setCaptureOpen] = useState(false);
+  // The tool whose prompts are being reviewed before they are imported.
+  const [importingFrom, setImportingFrom] = useState<SourceId | null>(null);
   const [sessionGap, setSessionGap] = useState(getSessionGap);
   // The scratchpad note, kept between sessions until it is saved as a prompt.
   const [scratch, setScratchText] = useState(getScratch);
@@ -53,13 +62,21 @@ export default function App() {
   const currentView: View = view.kind === "project" && !lib.projects.includes(view.name) ? { kind: "all" } : view;
   const terms = useMemo(() => queryTerms(query), [query]);
   const searching = terms.length > 0;
+  // The tools some prompt came from, in a stable order; the choice of one that has none left falls back to everything.
+  const originsKey = [...new Set(lib.prompts.flatMap((p) => (p.source ? [p.source] : [])))].sort().join("\n");
+  const origins = useMemo(() => (originsKey ? originsKey.split("\n") : []), [originsKey]);
+  const currentOrigin: Origin = origin === "all" || origin === "here" || origins.includes(origin) ? origin : "all";
 
   const visible = useMemo(() => {
     if (searching) return searchPrompts(lib.prompts, query);
-    const inView = currentView.kind === "all" ? lib.prompts : lib.prompts.filter((p) => p.project === currentView.name);
-    return [...inView].sort((a, b) => b.created.localeCompare(a.created));
+    const inView = lib.prompts.filter(
+      (p) =>
+        (currentView.kind === "all" || p.project === currentView.name) &&
+        (currentOrigin === "all" || (currentOrigin === "here" ? !p.source : p.source === currentOrigin)),
+    );
+    return inView.sort((a, b) => b.created.localeCompare(a.created));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lib.prompts, query, searching, currentView.kind, currentView.kind === "project" ? currentView.name : ""]);
+  }, [lib.prompts, query, searching, currentOrigin, currentView.kind, currentView.kind === "project" ? currentView.name : ""]);
 
   const selected = lib.prompts.find((p) => p.uid === api.selectedUid) ?? null;
   const deletingCount = deleting ? lib.prompts.filter((p) => p.project === deleting).length : 0;
@@ -94,18 +111,20 @@ export default function App() {
   };
 
   // Keep the latest callbacks reachable from listeners that are registered once.
-  const latest = useRef({ newPrompt, api });
-  latest.current = { newPrompt, api };
+  const latest = useRef({ newPrompt, api, sources });
+  latest.current = { newPrompt, api, sources };
 
   // One window at a time, and none over the "loading" and "cannot use this folder" pages.
   const openSettings = useCallback(() => {
     if (latest.current.api.phase !== "ready") return;
     setCaptureOpen(false);
+    setImportingFrom(null);
     setSettingsOpen(true);
   }, []);
   const openCapture = useCallback(() => {
     if (latest.current.api.phase !== "ready") return;
     setSettingsOpen(false);
+    setImportingFrom(null);
     setCaptureOpen(true);
   }, []);
 
@@ -164,13 +183,19 @@ export default function App() {
     };
   }, [openCapture]);
 
-  // Files may have changed while the app was in the background (another editor, a sync tool).
+  // Bring in what was typed in the other tools while the app was closed, for the sources that keep importing.
+  useEffect(() => {
+    if (api.phase === "ready") void latest.current.sources.sync();
+  }, [api.phase]);
+
+  // Files may have changed while the app was in the background (another editor, a sync tool),
+  // and prompts may have been typed in the other tools.
   useEffect(() => {
     let last = Date.now();
     const onFocus = () => {
       if (Date.now() - last < 3000) return;
       last = Date.now();
-      void latest.current.api.rescan();
+      void latest.current.api.rescan().then(() => latest.current.sources.sync());
     };
     const onBlur = () => void latest.current.api.flush();
     window.addEventListener("focus", onFocus);
@@ -241,6 +266,9 @@ export default function App() {
         terms={terms}
         query={query}
         onQuery={setQuery}
+        origins={origins}
+        origin={currentOrigin}
+        onOrigin={setOrigin}
         searchRef={searchRef}
         selectedUid={api.selectedUid}
         onSelect={api.select}
@@ -364,7 +392,31 @@ export default function App() {
             saveSessionGap(minutes);
           }}
           ollama={ollama}
+          sources={sources}
+          projects={lib.projects}
+          prompts={lib.prompts}
+          onImportFrom={(source) => {
+            setSettingsOpen(false);
+            dismissToast();
+            setImportingFrom(source);
+          }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {importingFrom && (
+        <SourceImportDialog
+          reader={readerOf(importingFrom)}
+          sources={sources}
+          projects={lib.projects}
+          onDone={(added) =>
+            api.notify(
+              added === 0
+                ? `Nothing was added from ${readerOf(importingFrom).label}.`
+                : `Imported ${added.toLocaleString()} ${added === 1 ? "prompt" : "prompts"} from ${readerOf(importingFrom).label}.`,
+            )
+          }
+          onClose={() => setImportingFrom(null)}
         />
       )}
 

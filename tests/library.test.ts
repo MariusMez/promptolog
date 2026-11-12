@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createMemoryFs } from "../src/lib/fs/memoryFs";
 import {
+  addCaptured,
   createProject,
   createPrompt,
   discardIfEmpty,
   finalizeName,
   importPrompts,
+  knownSources,
   META_FILE,
   movePrompt,
   renameProject,
@@ -196,6 +198,83 @@ describe("library on disk", () => {
       ["Un vieux prompt", true],
       ["Écrit ici", false],
     ]);
+  });
+
+  describe("prompts typed in another tool", () => {
+    const typed = (minute: number, body: string, project = "Facturo") => ({
+      project,
+      body,
+      created: new Date(2026, 10, 9, 14, minute, 20),
+      source: "claude-code",
+      sourceId: `claude-code:aaaaaaaa:${minute}`,
+    });
+    const sidecar = async (project: string) => JSON.parse(await fs.readTextFile(`${ROOT}/${project}/${META_FILE}`));
+
+    it("arrive as used, at the date they were typed, with where they come from", async () => {
+      const added = await addCaptured(fs, ROOT, [typed(5, "Ajoute un export CSV\naux factures"), typed(7, "Corrige le calcul de la TVA", "")]);
+      expect(added.map((p) => p.id)).toEqual(["Facturo/2026-11-09 1405 ajoute un export csv.txt", `${INBOX}/2026-11-09 1407 corrige le calcul de la tva.txt`]);
+      const at = new Date(2026, 10, 9, 14, 5, 20).toISOString();
+      expect(await meta("Facturo")).toEqual({
+        "2026-11-09 1405 ajoute un export csv.txt": { created: at, usedAt: at, source: "claude-code", sourceId: "claude-code:aaaaaaaa:5" },
+      });
+      const lib = await scanLibrary(fs, ROOT);
+      expect(lib.projects).toEqual([INBOX, "Facturo"]);
+      expect(lib.prompts.find((p) => p.project === "Facturo")).toMatchObject({
+        body: "Ajoute un export CSV\naux factures",
+        created: at,
+        usedAt: at,
+        imported: false, // its date is known: the activity figures count it
+        source: "claude-code",
+        sourceId: "claude-code:aaaaaaaa:5",
+      });
+      expect(await knownSources(fs, ROOT)).toEqual(new Set(["claude-code:aaaaaaaa:5", "claude-code:aaaaaaaa:7"]));
+    });
+
+    it("go to the folder a project already has, and never take the name of another file", async () => {
+      await createProject(fs, ROOT, "Facturo");
+      await createPrompt(fs, ROOT, "Facturo", "Même titre", { created: new Date(2026, 10, 9, 14, 5), named: true });
+      const calls: number[] = [];
+      const added = await addCaptured(fs, ROOT, [typed(5, "Même titre", "facturo"), typed(5, "Même titre", "FACTURO"), typed(6, "Même titre", "facturo")], (done) => calls.push(done));
+      expect(added.map((p) => p.id)).toEqual([
+        "Facturo/2026-11-09 1405 meme titre (2).txt",
+        "Facturo/2026-11-09 1405 meme titre (3).txt",
+        "Facturo/2026-11-09 1406 meme titre.txt",
+      ]);
+      expect(calls).toEqual([1, 2, 3]);
+      expect((await scanLibrary(fs, ROOT)).projects).toEqual([INBOX, "Facturo"]);
+    });
+
+    it("keep where they come from when moved, and do not come back once deleted", async () => {
+      const [prompt] = await addCaptured(fs, ROOT, [typed(5, "Un prompt tapé ailleurs")]);
+      const moved = await movePrompt(fs, ROOT, prompt, "Serveurs");
+      expect((await meta("Serveurs"))[moved.fileName]).toMatchObject({ source: "claude-code", sourceId: prompt.sourceId });
+
+      const trashed = await trashPrompt(fs, ROOT, moved);
+      expect((await scanLibrary(fs, ROOT)).prompts).toEqual([]);
+      expect(await sidecar("Serveurs")).toEqual({ version: 1, prompts: {}, skipped: [prompt.sourceId] });
+      expect(await knownSources(fs, ROOT)).toEqual(new Set([prompt.sourceId])); // the next import leaves it out
+
+      const restored = await restorePrompt(fs, ROOT, trashed);
+      expect(await sidecar("Serveurs")).toEqual({ version: 1, prompts: { [restored.fileName]: expect.objectContaining({ sourceId: prompt.sourceId }) } });
+
+      // Emptied and left: gone from the disk, and still not to be imported again.
+      expect(await discardIfEmpty(fs, ROOT, { ...restored, body: "" })).toBe(true);
+      expect(await knownSources(fs, ROOT)).toEqual(new Set([prompt.sourceId]));
+    });
+
+    it("do not come back when their whole project is deleted, and are prompts again when it is restored", async () => {
+      const [kept, deleted] = await addCaptured(fs, ROOT, [typed(5, "Un prompt"), typed(6, "Un autre, supprimé avant le projet")]);
+      await trashPrompt(fs, ROOT, deleted);
+      const trashed = await trashProject(fs, ROOT, "Facturo");
+      const ids = new Set([kept.sourceId, deleted.sourceId]);
+      expect(await knownSources(fs, ROOT)).toEqual(ids);
+      expect((await sidecar(INBOX)).skipped).toEqual([...ids].sort());
+
+      await restoreProject(fs, ROOT, trashed);
+      expect((await sidecar(INBOX)).skipped).toBeUndefined();
+      expect(await knownSources(fs, ROOT)).toEqual(ids);
+      expect((await scanLibrary(fs, ROOT)).prompts.map((p) => p.sourceId)).toEqual([kept.sourceId]);
+    });
   });
 
   it("reads the writing time from the file name when the sidecar has lost it", async () => {

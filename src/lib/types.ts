@@ -7,14 +7,18 @@ export interface Prompt {
   project: string;
   fileName: string;
   body: string;
-  /** ISO date of the moment the prompt was first written (for an imported prompt, of the import). */
+  /** ISO date of the moment the prompt was first written (for a pasted import, of the import). */
   created: string;
-  /** True for a prompt brought in by the import: nobody knows when it was written. */
+  /** True for a prompt brought in by pasting text: nobody knows when it was written. */
   imported: boolean;
   /** ISO date of the last save. */
   updated: string;
   /** Set when the prompt was copied (or marked) as used; null while it waits. */
   usedAt: string | null;
+  /** The tool the prompt was typed in, for one brought in from there (see lib/sources); absent when written here. */
+  source?: string;
+  /** What names the prompt in that tool's history: a second import skips the ones already here. */
+  sourceId?: string;
 }
 
 export interface Library {
@@ -28,3 +32,6 @@ export const INBOX = "Inbox";
 
 /** Which prompts the list shows. */
 export type View = { kind: "all" } | { kind: "project"; name: string };
+
+/** Which prompts the list keeps, by where they were typed: everywhere, in Promptolog, or in one tool (its `source`). */
+export type Origin = "all" | "here" | (string & {});

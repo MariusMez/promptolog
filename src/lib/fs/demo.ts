@@ -2,6 +2,9 @@ import { createPrompt } from "../library";
 import { INBOX } from "../types";
 import { createMemoryFs } from "./memoryFs";
 
+/** The home folder of the browser preview, with the history of a Claude Code that never ran. */
+export const DEMO_HOME = "/home/demo";
+
 /**
  * Invented prompts for the browser preview (`npm run dev` without Tauri).
  * The real app never loads this file.
@@ -49,5 +52,36 @@ export async function createDemoFs() {
       named: true,
     });
   }
+
+  // What Claude Code would have kept, so that the import from a tool can be tried: see lib/sources/claudeCode.ts.
+  const typed: [folder: string, daysAgo: number, display: string, pasted?: string][] = [
+    ["dev/facturo", 3.2, "/model"],
+    ["dev/facturo", 3.1, "Ajoute la numérotation automatique des avoirs, à la suite de celle des factures, avec un préfixe AV-."],
+    ["dev/facturo", 3.05, "oui"],
+    ["dev/facturo", 1.4, "Le total d'un avoir doit être négatif dans l'export comptable.\n\n[Pasted text #1 +3 lines]", "AV-0012;-120,00;TVA 20 %\nAV-0013;-48,50;TVA 20 %\nAV-0014;-9,90;TVA 5,5 %"],
+    ["dev/facturo", 0.3, "J'aimerais un export CSV des factures filtrées par client et par période, avec le montant HT, la TVA et le total TTC."],
+    ["dev/facturo/.claude/worktrees/relances", 0.25, "Écris les tests de la relance automatique des factures en retard, y compris le cas d'un client sans adresse e-mail."],
+    ["dev/serveurs", 2.6, "Ajoute au playbook une vérification de l'espace disque avant les mises à jour, et arrête tout si un disque dépasse 90 %."],
+    ["dev/serveurs", 2.5, "Connecte-toi à la préproduction avec le jeton de déploiement : token=gh8dK2mPq7Lx9Zw4 puis relance la sauvegarde."],
+    ["dev/serveurs", 0.2, "continue"],
+    ["dev/blog-photo", 5.5, "Propose un plan d'article sur la photographie de paysage en hiver : matériel, réglages et lumière."],
+    ["dev/blog-photo", 5.4, "Rédige l'introduction de l'article, en deux paragraphes, sans jargon."],
+    ["clients/notaire", 4.2, "Résume les obligations de conservation des actes numérisés, avec les durées légales."],
+  ];
+  await fs.mkdir(`${DEMO_HOME}/.claude`);
+  await fs.writeTextFile(
+    `${DEMO_HOME}/.claude/history.jsonl`,
+    typed
+      .map(([folder, daysAgo, display, pasted], i) =>
+        JSON.stringify({
+          display,
+          pastedContents: pasted ? { 1: { id: 1, type: "text", content: pasted } } : {},
+          timestamp: Math.round(now - daysAgo * day),
+          project: `${DEMO_HOME}/${folder}`,
+          sessionId: `0000000${i % 3}-demo`,
+        }),
+      )
+      .join("\n") + "\n",
+  );
   return fs;
 }

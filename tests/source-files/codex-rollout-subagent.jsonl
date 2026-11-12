@@ -1,0 +1,2 @@
+{"timestamp": "2026-11-09T09:00:00.000Z", "type": "session_meta", "payload": {"id": "0a1b2c3d-4a2c-7c11-9d3e-000000000003", "cwd": "/Users/me/dev/serveurs", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "0a1b2c3d-4a2c-7c11-9d3e-000000000001", "depth": 1}}}, "thread_source": "subagent"}}
+{"timestamp": "2026-11-09T09:00:01.000Z", "type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "Consigne écrite par l'agent principal pour son sous-agent, pas par une personne."}]}}}

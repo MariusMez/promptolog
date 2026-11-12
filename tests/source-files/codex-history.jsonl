@@ -1,0 +1,6 @@
+{"session_id": "0a1b2c3d-4a2c-7c11-9d3e-000000000002", "ts": 1772460004, "text": "Le total TTC n'est pas recalculé quand je change le taux de TVA d'une ligne."}
+{"session_id": "0a1b2c3d-4a2c-7c11-9d3e-000000000002", "ts": 1772460299, "text": "Ajoute un test qui couvre le changement de taux."}
+{"session_id": "0a1b2c3d-4a2c-7c11-9d3e-000000000002", "ts": 1772460400, "text": "!git status"}
+{"session_id": "0199aaaa-0000-7000-8000-000000000009", "ts": 1767258000, "text": "Génère la configuration Nginx du nouveau serveur, avec la redirection HTTPS."}
+pas une ligne JSON
+{"session": "autre forme", "at": 12}

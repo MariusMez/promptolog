@@ -5,7 +5,7 @@
  *     Inbox/                      prompts not filed yet
  *     <Project name>/             one folder per project
  *       2026-11-11 1524 first words of the prompt.txt
- *       _promptolog.json          created / used dates and the "imported" mark, keyed by file name
+ *       _promptolog.json          created / used dates, the "imported" mark and the origin, keyed by file name
  *     _trash/                     deleted prompts and projects, kept until you empty it
  *
  * A prompt file contains the prompt text and nothing else.
@@ -24,16 +24,27 @@ const isHidden = (name: string) => name.startsWith(".") || name.startsWith("_");
 interface MetaEntry {
   created?: string;
   usedAt?: string | null;
-  /** Present (true) only for imported prompts: `created` is then the date of the import. */
+  /** Present (true) only for prompts imported by pasting text: `created` is then the date of the import. */
   imported?: boolean;
+  /** For a prompt typed in another tool: that tool, and what names the prompt in its history. */
+  source?: string;
+  sourceId?: string;
 }
 type MetaMap = Record<string, MetaEntry>;
 
+interface Sidecar {
+  prompts: MetaMap;
+  /** `sourceId`s of prompts that were deleted from this folder: the next import must not bring them back. */
+  skipped: string[];
+}
+
 /** What the sidecar keeps about a prompt. */
-const entryOf = (prompt: Pick<Prompt, "created" | "usedAt" | "imported">): MetaEntry => ({
+const entryOf = (prompt: Pick<Prompt, "created" | "usedAt" | "imported" | "source" | "sourceId">): MetaEntry => ({
   created: prompt.created,
   usedAt: prompt.usedAt,
   ...(prompt.imported ? { imported: true } : {}),
+  ...(prompt.source ? { source: prompt.source } : {}),
+  ...(prompt.sourceId ? { sourceId: prompt.sourceId } : {}),
 });
 
 /** File names are compared in NFC so that names survive sync tools that re-encode accents. */
@@ -47,34 +58,43 @@ export const byProject = (a: string, b: string) =>
 
 /* ---------- metadata sidecar ---------- */
 
-async function readMeta(fs: FsAdapter, dir: string): Promise<MetaMap> {
+async function readSidecar(fs: FsAdapter, dir: string): Promise<Sidecar> {
   try {
     const raw = JSON.parse(await fs.readTextFile(joinPath(dir, META_FILE)));
-    const out: MetaMap = {};
+    const prompts: MetaMap = {};
     if (raw && typeof raw.prompts === "object" && raw.prompts) {
       for (const [name, entry] of Object.entries(raw.prompts)) {
-        if (entry && typeof entry === "object") out[key(name)] = entry as MetaEntry;
+        if (entry && typeof entry === "object") prompts[key(name)] = entry as MetaEntry;
       }
     }
-    return out;
+    const skipped = raw && Array.isArray(raw.skipped) ? raw.skipped.filter((id: unknown) => typeof id === "string") : [];
+    return { prompts, skipped };
   } catch {
-    return {}; // no sidecar yet, or unreadable: every prompt counts as "to use"
+    return { prompts: {}, skipped: [] }; // no sidecar yet, or unreadable: every prompt counts as "to use"
   }
 }
 
-async function writeMeta(fs: FsAdapter, dir: string, meta: MetaMap): Promise<void> {
+async function writeSidecar(fs: FsAdapter, dir: string, sidecar: Sidecar): Promise<void> {
   const sorted: MetaMap = {};
-  for (const name of Object.keys(meta).sort()) sorted[name] = meta[name];
-  await fs.writeTextFile(joinPath(dir, META_FILE), JSON.stringify({ version: 1, prompts: sorted }, null, 2) + "\n");
+  for (const name of Object.keys(sidecar.prompts).sort()) sorted[name] = sidecar.prompts[name];
+  const skipped = [...new Set(sidecar.skipped)].sort();
+  const content = { version: 1, prompts: sorted, ...(skipped.length > 0 ? { skipped } : {}) };
+  await fs.writeTextFile(joinPath(dir, META_FILE), JSON.stringify(content, null, 2) + "\n");
 }
+
+/** The `sourceId`s a sidecar knows of: those of its prompts, and of the ones deleted from its folder. */
+const sourceIdsOf = (sidecar: Sidecar) => [
+  ...Object.values(sidecar.prompts).flatMap((entry) => (typeof entry.sourceId === "string" ? [entry.sourceId] : [])),
+  ...sidecar.skipped,
+];
 
 /** Read-modify-write, one at a time per folder so two updates never overwrite each other. */
 const metaQueues = new Map<string, Promise<unknown>>();
-function updateMeta(fs: FsAdapter, dir: string, change: (meta: MetaMap) => void): Promise<void> {
+function updateMeta(fs: FsAdapter, dir: string, change: (meta: MetaMap, sidecar: Sidecar) => void): Promise<void> {
   const run = async () => {
-    const meta = await readMeta(fs, dir);
-    change(meta);
-    await writeMeta(fs, dir, meta);
+    const sidecar = await readSidecar(fs, dir);
+    change(sidecar.prompts, sidecar);
+    await writeSidecar(fs, dir, sidecar);
   };
   const next = (metaQueues.get(dir) ?? Promise.resolve()).then(run, run);
   metaQueues.set(dir, next.catch(() => undefined));
@@ -118,7 +138,7 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
   const files: { project: string; dir: string; fileName: string; meta: MetaMap }[] = [];
   for (const project of projects) {
     const dir = joinPath(root, project);
-    const [entries, meta] = await Promise.all([fs.readDir(dir), readMeta(fs, dir)]);
+    const [entries, { prompts: meta }] = await Promise.all([fs.readDir(dir), readSidecar(fs, dir)]);
     for (const e of entries) {
       if (e.isFile && !isHidden(e.name) && PROMPT_FILE.test(e.name)) {
         files.push({ project, dir, fileName: e.name, meta });
@@ -145,6 +165,8 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
         imported: entry.imported === true,
         updated: new Date(mtime).toISOString(),
         usedAt: entry.usedAt ?? null,
+        ...(typeof entry.source === "string" ? { source: entry.source } : {}),
+        ...(typeof entry.sourceId === "string" ? { sourceId: entry.sourceId } : {}),
       };
     } catch {
       return null; // unreadable (binary, wrong encoding, vanished during scan): leave it alone
@@ -228,8 +250,9 @@ export async function discardIfEmpty(fs: FsAdapter, root: string, prompt: Prompt
   if (prompt.body.trim() !== "") return false;
   const dir = joinPath(root, prompt.project);
   await fs.remove(joinPath(dir, prompt.fileName));
-  await updateMeta(fs, dir, (meta) => {
+  await updateMeta(fs, dir, (meta, sidecar) => {
     delete meta[key(prompt.fileName)];
+    if (prompt.sourceId) sidecar.skipped.push(prompt.sourceId);
   });
   return true;
 }
@@ -266,7 +289,10 @@ export interface TrashedPrompt {
   trashPath: string;
 }
 
-/** Delete = move to `_trash/<project>/`. Nothing is erased by the app. */
+/**
+ * Delete = move to `_trash/<project>/`. Nothing is erased by the app.
+ * A prompt that came from another tool is remembered as skipped, so that the next import leaves it out.
+ */
 export async function trashPrompt(fs: FsAdapter, root: string, prompt: Prompt): Promise<TrashedPrompt> {
   const dir = joinPath(root, prompt.project);
   const trashDir = joinPath(root, TRASH_DIR, prompt.project);
@@ -276,8 +302,9 @@ export async function trashPrompt(fs: FsAdapter, root: string, prompt: Prompt): 
     (await fs.readDir(trashDir)).map((e) => e.name),
   );
   await fs.rename(joinPath(dir, prompt.fileName), joinPath(trashDir, fileName));
-  await updateMeta(fs, dir, (meta) => {
+  await updateMeta(fs, dir, (meta, sidecar) => {
     delete meta[key(prompt.fileName)];
+    if (prompt.sourceId) sidecar.skipped.push(prompt.sourceId);
   });
   return { prompt, trashPath: joinPath(TRASH_DIR, prompt.project, fileName) };
 }
@@ -291,8 +318,9 @@ export async function restorePrompt(fs: FsAdapter, root: string, trashed: Trashe
     (await fs.readDir(dir)).map((e) => e.name),
   );
   await fs.rename(joinPath(root, trashed.trashPath), joinPath(dir, fileName));
-  await updateMeta(fs, dir, (meta) => {
+  await updateMeta(fs, dir, (meta, sidecar) => {
     meta[key(fileName)] = entryOf(prompt);
+    sidecar.skipped = sidecar.skipped.filter((id) => id !== prompt.sourceId);
   });
   return { ...prompt, fileName, id: `${prompt.project}/${fileName}` };
 }
@@ -334,6 +362,7 @@ export interface TrashedProject {
 /**
  * Delete a project = move its folder to `_trash/`, with every file in it and its sidecar.
  * Nothing is erased, and moving the folder back brings the project back as it was.
+ * What it held from other tools is remembered as skipped by the Inbox, the one folder that is always there.
  */
 export async function trashProject(fs: FsAdapter, root: string, project: string): Promise<TrashedProject> {
   if (project === INBOX) throw new Error("The Inbox cannot be deleted.");
@@ -345,7 +374,13 @@ export async function trashProject(fs: FsAdapter, root: string, project: string)
     (await fs.readDir(trash)).map((e) => e.name),
     true,
   );
+  const sourceIds = sourceIdsOf(await readSidecar(fs, joinPath(root, project)));
   await fs.rename(joinPath(root, project), joinPath(trash, name));
+  if (sourceIds.length > 0) {
+    await updateMeta(fs, joinPath(root, INBOX), (_meta, sidecar) => {
+      sidecar.skipped.push(...sourceIds);
+    });
+  }
   return { project, trashPath: joinPath(TRASH_DIR, name) };
 }
 
@@ -353,6 +388,12 @@ export async function trashProject(fs: FsAdapter, root: string, project: string)
 export async function restoreProject(fs: FsAdapter, root: string, trashed: TrashedProject): Promise<string> {
   const name = uniqueName(trashed.project, await projectNames(fs, root), true);
   await fs.rename(joinPath(root, trashed.trashPath), joinPath(root, name));
+  const back = new Set(sourceIdsOf(await readSidecar(fs, joinPath(root, name))));
+  if (back.size > 0) {
+    await updateMeta(fs, joinPath(root, INBOX), (_meta, sidecar) => {
+      sidecar.skipped = sidecar.skipped.filter((id) => !back.has(id));
+    });
+  }
   return name;
 }
 
@@ -393,4 +434,92 @@ export async function importPrompts(
     }
   }
   return created;
+}
+
+/* ---------- prompts typed in other tools (see lib/sources) ---------- */
+
+export interface CapturedPrompt {
+  project: string;
+  body: string;
+  /** When it was typed in the tool it comes from. */
+  created: Date;
+  /** That tool, for example `claude-code`. */
+  source: string;
+  sourceId: string;
+}
+
+/**
+ * Add prompts typed in another tool, many at a time: each folder is listed once and its sidecar written once.
+ * They keep the date they were written, so the activity figures count them, and arrive as used:
+ * they were sent the moment they were typed. `onProgress` is told how many files are written so far.
+ */
+export async function addCaptured(
+  fs: FsAdapter,
+  root: string,
+  items: CapturedPrompt[],
+  onProgress?: (done: number) => void,
+): Promise<Prompt[]> {
+  const existing = (await projectNames(fs, root)).filter((name) => !isHidden(name));
+  const byFolder = new Map<string, CapturedPrompt[]>();
+  for (const item of items) {
+    const clean = cleanProjectName(item.project) || INBOX;
+    // "facturo" goes to the folder "Facturo": on most disks they are the same folder anyway.
+    const project = existing.find((name) => fold(name) === fold(clean)) ?? clean;
+    if (!existing.includes(project)) existing.push(project);
+    byFolder.set(project, [...(byFolder.get(project) ?? []), item]);
+  }
+
+  const added: Prompt[] = [];
+  let done = 0;
+  for (const [project, list] of byFolder) {
+    const dir = joinPath(root, project);
+    await fs.mkdir(dir);
+    // Two names can only clash when they start with the same minute: each new one is compared with those alone.
+    const sameMinute = new Map<string, string[]>();
+    const namesAt = (minute: string) => {
+      if (!sameMinute.has(minute)) sameMinute.set(minute, []);
+      return sameMinute.get(minute)!;
+    };
+    for (const entry of await fs.readDir(dir)) namesAt(entry.name.slice(0, 15)).push(entry.name);
+
+    const prompts = list.map((item): Prompt => {
+      const minute = stamp(item.created);
+      const slug = slugOf(item.body);
+      const fileName = uniqueName(`${minute}${slug ? " " + slug : ""}.txt`, namesAt(minute));
+      namesAt(minute).push(fileName);
+      const at = item.created.toISOString();
+      return {
+        uid: nextUid(),
+        id: `${project}/${fileName}`,
+        project,
+        fileName,
+        body: item.body,
+        created: at,
+        imported: false,
+        updated: at,
+        usedAt: at,
+        source: item.source,
+        sourceId: item.sourceId,
+      };
+    });
+    await mapLimit(prompts, 12, async (prompt) => {
+      await fs.writeTextFile(joinPath(dir, prompt.fileName), prompt.body);
+      onProgress?.(++done);
+    });
+    await updateMeta(fs, dir, (meta) => {
+      for (const prompt of prompts) meta[key(prompt.fileName)] = entryOf(prompt);
+    });
+    added.push(...prompts);
+  }
+  return added;
+}
+
+/** The `sourceId`s an import must leave out: those of the prompts already here, and of the ones deleted since. */
+export async function knownSources(fs: FsAdapter, root: string): Promise<Set<string>> {
+  const known = new Set<string>();
+  for (const project of await projectNames(fs, root)) {
+    if (isHidden(project)) continue;
+    for (const id of sourceIdsOf(await readSidecar(fs, joinPath(root, project)))) known.add(id);
+  }
+  return known;
 }

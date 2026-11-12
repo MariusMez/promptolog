@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the Promptolog window may do: read and write prompt files inside the home folder, open the folder picker, write to the clipboard, show an icon with a menu in the menu bar, and talk to a local Ollama server (optional).",
+  "description": "What the Promptolog window may do: read and write prompt files inside the home folder, open the folder picker, write to the clipboard, show an icon with a menu in the menu bar, talk to a local Ollama server (optional), and read, without ever writing there, the prompt history that Claude Code, Codex and Gemini CLI keep in their own folders.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -13,12 +13,56 @@
     "core:window:allow-destroy",
     "dialog:allow-open",
     "clipboard-manager:allow-write-text",
-    "fs:allow-read-dir",
-    "fs:allow-read-text-file",
+    {
+      "identifier": "fs:allow-read-dir",
+      "allow": [
+        { "path": "$HOME/.claude/paste-cache" },
+        { "path": "$HOME/.codex/sessions" },
+        { "path": "$HOME/.codex/sessions/**" },
+        { "path": "$HOME/.gemini/tmp" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [
+        { "path": "$HOME/.claude/history.jsonl" },
+        { "path": "$HOME/.claude/paste-cache/*" },
+        { "path": "$HOME/.codex/history.jsonl" },
+        { "path": "$HOME/.codex/sessions/**" },
+        { "path": "$HOME/.gemini/projects.json" },
+        { "path": "$HOME/.gemini/tmp/*/logs.json" },
+        { "path": "$HOME/.gemini/tmp/*/.project_root" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-read-text-file-lines",
+      "allow": [
+        { "path": "$HOME/.claude/history.jsonl" },
+        { "path": "$HOME/.codex/history.jsonl" },
+        { "path": "$HOME/.codex/sessions/**" }
+      ]
+    },
+    "fs:allow-read-text-file-lines-next",
     "fs:allow-write-text-file",
     "fs:allow-mkdir",
-    "fs:allow-exists",
-    "fs:allow-stat",
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [
+        { "path": "$HOME/.claude/history.jsonl" },
+        { "path": "$HOME/.codex/history.jsonl" },
+        { "path": "$HOME/.codex/sessions" },
+        { "path": "$HOME/.gemini/tmp" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-stat",
+      "allow": [
+        { "path": "$HOME/.claude/history.jsonl" },
+        { "path": "$HOME/.codex/history.jsonl" },
+        { "path": "$HOME/.codex/sessions/**" },
+        { "path": "$HOME/.gemini/tmp/*/logs.json" }
+      ]
+    },
     "fs:allow-rename",
     "fs:allow-remove",
     {

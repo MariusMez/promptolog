@@ -1,8 +1,12 @@
 import { useState } from "react";
 import type { OllamaTask } from "../lib/ollama";
 import { inTauri } from "../lib/platform";
+import type { SourceId } from "../lib/sources/types";
+import type { Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
+import type { SourcesApi } from "../useSources";
 import { Modal } from "./Modal";
+import { SourcesSettings } from "./SourcesSettings";
 
 /** A pause this long is a day or more: beyond it the setting means nothing. */
 const LONGEST_GAP = 24 * 60;
@@ -14,6 +18,12 @@ interface Props {
   sessionGap: number;
   onSessionGap: (minutes: number) => void;
   ollama: OllamaApi;
+  sources: SourcesApi;
+  /** The library: Settings says how many prompts came from each tool, and offers its projects for their folders. */
+  projects: string[];
+  prompts: Prompt[];
+  /** Open the review of an import from this tool. */
+  onImportFrom: (source: SourceId) => void;
   onClose: () => void;
 }
 
@@ -25,7 +35,7 @@ const THINKING_CHOICES: [OllamaTask, string][] = [
 ];
 
 /** The settings of the app. Each one applies and is saved as soon as it is changed. */
-export function SettingsDialog({ root, onChangeRoot, sessionGap, onSessionGap, ollama, onClose }: Props) {
+export function SettingsDialog({ root, onChangeRoot, sessionGap, onSessionGap, ollama, sources, projects, prompts, onImportFrom, onClose }: Props) {
   // What is typed in the field, which is not a usable number at every keystroke.
   const [gap, setGap] = useState(String(sessionGap));
 
@@ -123,6 +133,8 @@ export function SettingsDialog({ root, onChangeRoot, sessionGap, onSessionGap, o
           </>
         )}
       </section>
+
+      <SourcesSettings sources={sources} projects={projects} prompts={prompts} onImportFrom={onImportFrom} />
     </Modal>
   );
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { MOD } from "../lib/platform";
 import { excerpt } from "../lib/search";
+import { sourceLabel } from "../lib/sources";
 import { previewOf, shortDate, titleOf } from "../lib/text";
-import { INBOX, type Prompt, type View } from "../lib/types";
+import { INBOX, type Origin, type Prompt, type View } from "../lib/types";
 import { CopyIcon, Marked, StatusMark } from "./bits";
 
 interface Props {
@@ -12,6 +13,11 @@ interface Props {
   terms: string[];
   query: string;
   onQuery: (query: string) => void;
+  /** The tools some prompt of the library was typed in; empty when everything was written here. */
+  origins: string[];
+  /** Which of them the list keeps. */
+  origin: Origin;
+  onOrigin: (origin: Origin) => void;
   searchRef: RefObject<HTMLInputElement | null>;
   selectedUid: string | null;
   onSelect: (uid: string, focusEditor?: boolean) => void;
@@ -64,19 +70,26 @@ function Scratchpad({ inputRef, text, onText, onSave }: { inputRef: RefObject<HT
   );
 }
 
+/** How many rows the list shows at first, and adds each time more are asked for: a history can hold thousands. */
+const PAGE = 200;
+
 export function PromptList(props: Props) {
-  const { view, prompts, terms, query, onQuery, searchRef, selectedUid, onSelect, onCopy, onNew } = props;
+  const { view, prompts, terms, query, onQuery, origins, origin, searchRef, selectedUid, onSelect, onCopy, onNew } = props;
   const searching = terms.length > 0;
   const listRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState("");
+  const [shown, setShown] = useState(PAGE);
 
   useEffect(() => setRenaming(false), [view]);
+  // Another list starts from its top.
+  useEffect(() => setShown(PAGE), [view.kind === "project" ? view.name : null, origin, query]);
 
   const toUse = searching ? [] : prompts.filter((p) => !p.usedAt);
   const used = searching ? [] : prompts.filter((p) => p.usedAt);
-  const ordered = searching ? prompts : [...toUse, ...used];
+  const ordered = (searching ? prompts : [...toUse, ...used]).slice(0, shown);
+  const hidden = prompts.length - ordered.length;
 
   const step = (from: string | null, by: number) => {
     const at = ordered.findIndex((p) => p.uid === from);
@@ -152,6 +165,7 @@ export function PromptList(props: Props) {
           <div className="row-meta">
             {showProject && <span className="row-project">{p.project}</span>}
             <span>{p.usedAt ? `Used ${shortDate(p.usedAt)}` : shortDate(p.created)}</span>
+            {p.source && <span>{sourceLabel(p.source)}</span>}
           </div>
         </div>
         <button
@@ -226,6 +240,22 @@ export function PromptList(props: Props) {
                 </button>
               </>
             )}
+            {origins.length > 0 && !searching && (
+              <select
+                className="mini origin"
+                aria-label="Which prompts to list, by where they were typed"
+                value={origin}
+                onChange={(e) => props.onOrigin(e.target.value)}
+              >
+                <option value="all">Typed anywhere</option>
+                <option value="here">Written here</option>
+                {origins.map((source) => (
+                  <option key={source} value={source}>
+                    {sourceLabel(source)}
+                  </option>
+                ))}
+              </select>
+            )}
           </>
         )}
       </div>
@@ -233,21 +263,30 @@ export function PromptList(props: Props) {
       <div className="rows" role="listbox" aria-label={heading} ref={listRef}>
         {searching ? (
           prompts.length ? (
-            prompts.map(row)
+            ordered.map(row)
           ) : (
             <p className="empty">No prompt contains “{query.trim()}”. Search looks in every project and ignores accents.</p>
           )
         ) : ordered.length === 0 ? (
           <p className="empty">
-            Nothing here yet. Press {MOD}N and start typing: the first line becomes the title.
+            {origin === "all"
+              ? `Nothing here yet. Press ${MOD}N and start typing: the first line becomes the title.`
+              : origin === "here"
+                ? "Nothing here was written in Promptolog."
+                : `Nothing here was typed in ${sourceLabel(origin)}.`}
           </p>
         ) : (
           <>
-            {toUse.length > 0 && <h2 className="rows-heading">To use ({toUse.length})</h2>}
-            {toUse.map(row)}
-            {used.length > 0 && <h2 className="rows-heading">Used ({used.length})</h2>}
-            {used.map(row)}
+            {toUse.length > 0 && <h2 className="rows-heading">To use ({toUse.length.toLocaleString()})</h2>}
+            {ordered.filter((p) => !p.usedAt).map(row)}
+            {used.length > 0 && ordered.length > toUse.length && <h2 className="rows-heading">Used ({used.length.toLocaleString()})</h2>}
+            {ordered.filter((p) => p.usedAt).map(row)}
           </>
+        )}
+        {hidden > 0 && (
+          <button className="rows-more" onClick={() => setShown(shown + PAGE)}>
+            Show {Math.min(PAGE, hidden).toLocaleString()} more of the {hidden.toLocaleString()} below
+          </button>
         )}
       </div>
 

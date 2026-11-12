@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FsAdapter } from "./lib/fs/types";
 import {
+  addCaptured,
   byProject,
   createProject,
   createPrompt,
@@ -8,6 +9,7 @@ import {
   ensureLibrary,
   finalizeName,
   importPrompts,
+  knownSources,
   movePrompt,
   renameProject,
   restoreProject,
@@ -17,9 +19,11 @@ import {
   setUsed,
   trashProject,
   trashPrompt,
+  type CapturedPrompt,
   type ImportGroup,
 } from "./lib/library";
 import { copyText, getFs, getRoot, saveRoot } from "./lib/platform";
+import { textKey } from "./lib/sources/lines";
 import { isProvisionalName } from "./lib/text";
 import { INBOX, type Library, type Prompt } from "./lib/types";
 
@@ -27,6 +31,15 @@ export interface Toast {
   id: number;
   message: string;
   undo?: () => void;
+}
+
+/** What an import from another tool has to know about the library, to leave out what is already there. */
+export interface LibraryHolds {
+  /** `sourceId`s of the prompts here, and of those deleted since they were imported. */
+  known: Set<string>;
+  /** `textKey` of every prompt. */
+  texts: Set<string>;
+  projects: string[];
 }
 
 const SAVE_DELAY = 500;
@@ -370,6 +383,28 @@ export function useLibrary() {
     [commit, enqueue],
   );
 
+  /**
+   * Add prompts typed in another tool (see useSources). `choose` is told what the library already holds and
+   * returns what to add; it runs in the disk queue, so that nothing changes between the two.
+   * Resolves to the number of prompts added, or to undefined when it failed (a toast says why).
+   */
+  const importCaptured = useCallback(
+    async (choose: (holds: LibraryHolds) => CapturedPrompt[], onProgress?: (done: number, total: number) => void) => {
+      return enqueue(async (fs, root) => {
+        const { projects, prompts } = libRef.current;
+        const items = choose({ known: await knownSources(fs, root), texts: new Set(prompts.map((p) => textKey(p.body))), projects });
+        if (items.length === 0) return 0;
+        const added = await addCaptured(fs, root, items, (done) => onProgress?.(done, items.length));
+        commit((l) => ({
+          projects: [...new Set([...l.projects, ...added.map((p) => p.project)])].sort(byProject),
+          prompts: [...added, ...l.prompts],
+        }));
+        return added.length;
+      });
+    },
+    [commit, enqueue],
+  );
+
   const changeRoot = useCallback(
     async (path: string) => {
       await flush();
@@ -415,6 +450,7 @@ export function useLibrary() {
     renameProject: renameProjectTo,
     removeProject,
     importGroups,
+    importCaptured,
     changeRoot,
     flush,
     rescan: () => load(true),
