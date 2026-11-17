@@ -3,7 +3,7 @@
  * In the Tauri app these call the native plugins; in a plain browser
  * (`npm run dev`) they fall back to web APIs and an in-memory demo library.
  */
-import { defaultWindowIcon } from "@tauri-apps/api/app";
+import { defaultWindowIcon, setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { isTauri } from "@tauri-apps/api/core";
 import { Image } from "@tauri-apps/api/image";
 import { Menu, Submenu } from "@tauri-apps/api/menu";
@@ -33,6 +33,7 @@ const GAP_KEY = "promptolog.sessionGap";
 const THINKING_KEY = "promptolog.ollamaThinking";
 const SOURCES_KEY = "promptolog.sources";
 const LIST_WIDTH_KEY = "promptolog.listWidth";
+const THEME_KEY = "promptolog.theme";
 
 const remember = (key: string, value: string) => {
   try {
@@ -99,6 +100,30 @@ export function getListWidth(): number | null {
   return Number.isFinite(saved) && saved > 0 ? saved : null;
 }
 export const saveListWidth = (width: number) => remember(LIST_WIDTH_KEY, String(width));
+
+/** The look of the app: light or dark as the system is, or always the same one. */
+export type Theme = "system" | "light" | "dark" | "cyberpunk";
+
+/** What the system draws is light or dark, and nothing else: which of the two goes with each theme, null for its own. */
+const NATIVE_THEME: Record<Theme, "light" | "dark" | null> = { system: null, light: "light", dark: "dark", cyberpunk: "dark" };
+
+export function getTheme(): Theme {
+  const saved = recall(THEME_KEY);
+  return Object.keys(NATIVE_THEME).find((theme): theme is Theme => theme === saved) ?? "system";
+}
+export const saveTheme = (theme: Theme) => remember(THEME_KEY, theme);
+
+/**
+ * Give the app this theme: `data-theme` on the root for the page (see the top of styles.css),
+ * and the theme of the application for what the system draws: the title bar, the menus, the folder picker.
+ * The page is changed at once; the system follows a moment later, and is not waited for.
+ */
+export function applyTheme(theme: Theme): void {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  if (!inTauri) return;
+  void setAppTheme(NATIVE_THEME[theme]).catch((error) => console.warn("The title bar keeps the theme of the system:", error));
+}
 
 export async function copyText(text: string): Promise<void> {
   if (inTauri) await writeText(text);

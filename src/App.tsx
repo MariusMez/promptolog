@@ -11,6 +11,7 @@ import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { SourceImportDialog } from "./components/SourceImportDialog";
 import {
+  applyTheme,
   bringToFront,
   chooseFolder,
   closeApp,
@@ -18,6 +19,7 @@ import {
   getListWidth,
   getScratch,
   getSessionGap,
+  getTheme,
   hideWhenClosed,
   inTauri,
   MOD,
@@ -27,6 +29,7 @@ import {
   saveListWidth,
   saveScratch,
   saveSessionGap,
+  saveTheme,
 } from "./lib/platform";
 import { findSimilar, queryTerms, searchPrompts } from "./lib/search";
 import { readerOf } from "./lib/sources";
@@ -61,6 +64,8 @@ export default function App() {
   // The tool whose prompts are being reviewed before they are imported.
   const [importingFrom, setImportingFrom] = useState<SourceId | null>(null);
   const [sessionGap, setSessionGap] = useState(getSessionGap);
+  // Light, dark or as the system is. It is applied before the app is drawn (main.tsx), and here when it is changed.
+  const [theme, setTheme] = useState(getTheme);
   // The width of the list, as the separator between it and the editor left it.
   const [listWidth, setListWidth] = useState(() => clampListWidth(getListWidth() ?? LIST_WIDTH));
   // The scratchpad note, kept between sessions until it is saved as a prompt.
@@ -438,6 +443,12 @@ export default function App() {
           onSessionGap={(minutes) => {
             setSessionGap(minutes);
             saveSessionGap(minutes);
+          }}
+          theme={theme}
+          onTheme={(chosen) => {
+            setTheme(chosen);
+            saveTheme(chosen);
+            applyTheme(chosen);
           }}
           ollama={ollama}
           sources={sources}

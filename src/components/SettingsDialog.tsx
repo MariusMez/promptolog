@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { OllamaTask } from "../lib/ollama";
-import { inTauri } from "../lib/platform";
+import { inTauri, type Theme } from "../lib/platform";
 import type { SourceId } from "../lib/sources/types";
 import type { Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
@@ -29,6 +29,8 @@ interface Props {
   /** Minutes without a new prompt that end a work session. */
   sessionGap: number;
   onSessionGap: (minutes: number) => void;
+  theme: Theme;
+  onTheme: (theme: Theme) => void;
   ollama: OllamaApi;
   sources: SourcesApi;
   /** The library: Settings says how many prompts came from each tool, and offers its projects for their folders. */
@@ -39,6 +41,13 @@ interface Props {
   onClose: () => void;
 }
 
+const THEMES: [Theme, string][] = [
+  ["system", "Same as the system"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+  ["cyberpunk", "Cyberpunk"],
+];
+
 /** What the model can be allowed to think about first, under the names these actions have in the app. */
 const THINKING_CHOICES: [OllamaTask, string][] = [
   ["review", "What is missing?"],
@@ -48,7 +57,7 @@ const THINKING_CHOICES: [OllamaTask, string][] = [
 ];
 
 /** The settings of the app, in tabs. Each one applies and is saved as soon as it is changed. */
-export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onSessionGap, ollama, sources, projects, prompts, onImportFrom, onClose }: Props) {
+export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onSessionGap, theme, onTheme, ollama, sources, projects, prompts, onImportFrom, onClose }: Props) {
   // What is typed in the field, which is not a usable number at every keystroke.
   const [gap, setGap] = useState(String(sessionGap));
 
@@ -108,6 +117,23 @@ export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onS
                 minutes without a new prompt
               </label>
               <p className="setting-note">The Activity page groups your prompts into work sessions with this pause.</p>
+            </section>
+
+            <section className="setting">
+              <h3 id="settings-theme">Appearance</h3>
+              <div className="setting-row">
+                <select aria-labelledby="settings-theme" value={theme} onChange={(e) => onTheme(e.target.value as Theme)}>
+                  {THEMES.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="setting-note">
+                “Same as the system” follows the light or dark mode of this computer. Cyberpunk is a dark theme of its
+                own: yellow on black, and cut corners.
+              </p>
             </section>
           </>
         )}

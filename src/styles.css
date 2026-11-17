@@ -29,8 +29,21 @@
   color-scheme: light dark;
 }
 
+/*
+ * The theme chosen in Settings is `data-theme` on the root (`applyTheme` in platform.ts).
+ * Without it the app follows the system, as it does before the script has run.
+ */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* The dark colours are written twice, CSS having no "or" between a media query and a selector: change both. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #121a25;
     --list: #172130;
     --sheet: #1b2636;
@@ -49,6 +62,55 @@
     --heat-3: #8f86d7;
     --heat-4: #ab9dff;
   }
+}
+
+:root[data-theme="dark"] {
+  --paper: #121a25;
+  --list: #172130;
+  --sheet: #1b2636;
+  --ink: #e3e8f0;
+  --muted: #9ba7b8;
+  --faint: #7d8a9d;
+  --line: #2b3849;
+  --accent: #ab9dff;
+  --accent-ink: #17122e;
+  --accent-soft: #2c2856;
+  --hover: #222e40;
+  --mark: #6b5a0a;
+  --danger: #ff8a80;
+  --heat-1: #57588a;
+  --heat-2: #726eaf;
+  --heat-3: #8f86d7;
+  --heat-4: #ab9dff;
+}
+
+/*
+ * Cyberpunk: signal yellow on blue-black, cyan in the lines and the small print, red for what is dangerous.
+ * It has to give every colour, and to stay under the dark ones: on a dark system both rules apply, and the
+ * last one wins. Its shapes and lettering are at the end of the file.
+ */
+:root[data-theme="cyberpunk"] {
+  --paper: #07080c;
+  --list: #0b0d13;
+  --sheet: #10121a;
+  --ink: #e6f1f2;
+  --muted: #93a9b0;
+  --faint: #5f95a1;
+  --line: #1c3340;
+  --accent: #fcee0a;
+  --accent-ink: #0a0a0c;
+  --accent-soft: #2f2f18;
+  --hover: #181c28;
+  --mark: #0b5868;
+  --danger: #ff2f5b;
+  --heat-1: #7a7513;
+  --heat-2: #a59d10;
+  --heat-3: #d2c60d;
+  --heat-4: #fcee0a;
+  /* The second colour of this theme, which the others do not have. */
+  --neon: #00f0ff;
+
+  color-scheme: dark;
 }
 
 * {
@@ -1916,5 +1978,181 @@ textarea.pattern-text {
   from {
     opacity: 0;
     transform: translate(-50%, 6px);
+  }
+}
+
+/* ---------- Cyberpunk theme: shapes and lettering ---------- */
+
+/*
+ * The other themes are colours and nothing else. This one also has no round corner, a corner cut off the
+ * buttons and the windows, and capitals for the titles and the labels. All of it is under
+ * `:root[data-theme="cyberpunk"]`, and has to stay at the end of the file: several of these rules win over
+ * the ones above by coming after them, not by being more specific.
+ */
+:root[data-theme="cyberpunk"] *,
+:root[data-theme="cyberpunk"] *::before {
+  border-radius: 0;
+}
+
+:root[data-theme="cyberpunk"] :focus-visible {
+  outline-color: var(--neon);
+}
+
+:root[data-theme="cyberpunk"] ::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Scan lines, where the page itself shows: behind the sidebar. */
+:root[data-theme="cyberpunk"] body {
+  background-image: repeating-linear-gradient(to bottom, rgb(0 240 255 / 0.04) 0 1px, transparent 1px 4px);
+}
+
+/* The name of the app, with its colours out of register and hazard stripes under it. */
+:root[data-theme="cyberpunk"] .brand {
+  font-family: var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow:
+    1px 0 0 rgb(0 240 255 / 0.75),
+    -1px 0 0 rgb(255 47 91 / 0.75);
+}
+
+:root[data-theme="cyberpunk"] .brand::after {
+  content: "";
+  display: block;
+  width: 60px;
+  height: 4px;
+  margin-top: 7px;
+  background: repeating-linear-gradient(-45deg, var(--accent) 0 3px, transparent 3px 6px);
+}
+
+:root[data-theme="cyberpunk"] :is(h1, h2) {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="cyberpunk"] :is(.nav-heading, .rows-heading, .scratch-label, .setting h3, .sessions h3, .tile dt, .chart figcaption, .sessions h2, .review-heading) {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="cyberpunk"] :is(.btn, .tab, .rows-more) {
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Capitals are wider: less room at the sides, so that a row of buttons is as long as in the other themes. */
+:root[data-theme="cyberpunk"] .btn {
+  padding: 0 8px;
+}
+
+:root[data-theme="cyberpunk"] .btn.primary {
+  padding: 0 13px;
+}
+
+/*
+ * A corner cut off the buttons. The cut takes the border with it: a gradient draws it again along the cut,
+ * 0.7071 being the distance from the corner to the cut, for a cut of 1.
+ */
+:root[data-theme="cyberpunk"] .btn {
+  --cut: 7px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+  background-image: linear-gradient(315deg, var(--line) calc(var(--cut) * 0.7071 + 1px), transparent 0);
+  background-origin: border-box;
+}
+
+/* These have no border to draw again. */
+:root[data-theme="cyberpunk"] :is(.btn.quiet, .btn.primary, .btn.danger) {
+  background-image: none;
+}
+
+/* What is outside a cut shape is not drawn: the focus ring goes inside. */
+:root[data-theme="cyberpunk"] .btn:focus-visible {
+  outline-offset: -3px;
+}
+
+:root[data-theme="cyberpunk"] :is(.btn.primary, .btn.danger):focus-visible {
+  outline-color: var(--accent-ink);
+}
+
+:root[data-theme="cyberpunk"] .btn.primary:hover:not(:disabled) {
+  text-shadow:
+    1px 0 0 var(--neon),
+    -1px 0 0 var(--danger);
+}
+
+:root[data-theme="cyberpunk"] .nav-item[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Yellow is for what is selected and for the main button: a page of links in it would be all yellow. */
+:root[data-theme="cyberpunk"] .link,
+:root[data-theme="cyberpunk"] summary.session::after {
+  color: var(--neon);
+}
+
+/* The windows lose their top left corner, and their shadow with it: the cut is drawn in yellow. */
+:root[data-theme="cyberpunk"] :is(.modal, .dialog) {
+  --cut: 16px;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut));
+  background-image: linear-gradient(135deg, var(--accent) calc(var(--cut) * 0.7071 + 1.5px), transparent 0);
+  background-origin: border-box;
+}
+
+:root[data-theme="cyberpunk"] .toast {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* The name of the app jumps once, when the theme is chosen and when the app opens. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="cyberpunk"] .brand {
+    animation: cyber-glitch 700ms steps(1, end);
+  }
+}
+
+@keyframes cyber-glitch {
+  0% {
+    transform: translate(3px, 0);
+    clip-path: inset(0 0 55% 0);
+    text-shadow:
+      3px 0 0 var(--neon),
+      -3px 0 0 var(--danger);
+  }
+
+  15% {
+    transform: translate(-3px, 1px);
+    clip-path: inset(40% 0 20% 0);
+  }
+
+  30% {
+    transform: translate(2px, -1px);
+    clip-path: inset(10% 0 60% 0);
+    text-shadow:
+      -3px 0 0 var(--neon),
+      3px 0 0 var(--danger);
+  }
+
+  45% {
+    transform: translate(-2px, 0);
+    clip-path: inset(60% 0 0 0);
+  }
+
+  60% {
+    transform: translate(2px, 0);
+    text-shadow:
+      2px 0 0 var(--neon),
+      -2px 0 0 var(--danger);
+  }
+
+  75% {
+    transform: translate(-1px, 0);
   }
 }
