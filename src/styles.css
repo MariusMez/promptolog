@@ -109,6 +109,8 @@
   --heat-4: #fcee0a;
   /* The second colour of this theme, which the others do not have. */
   --neon: #00f0ff;
+  /* Its typeface for the titles, the labels and the buttons: main.tsx loads it. */
+  --display: "Rajdhani", var(--ui);
 
   color-scheme: dark;
 }
@@ -1981,13 +1983,16 @@ textarea.pattern-text {
   }
 }
 
-/* ---------- Cyberpunk theme: shapes and lettering ---------- */
+/* ---------- Cyberpunk theme: shapes, lettering and glitches ---------- */
 
 /*
  * The other themes are colours and nothing else. This one also has no round corner, a corner cut off the
- * buttons and the windows, and capitals for the titles and the labels. All of it is under
- * `:root[data-theme="cyberpunk"]`, and has to stay at the end of the file: several of these rules win over
- * the ones above by coming after them, not by being more specific.
+ * buttons, the fields, the tiles and the windows, a typeface of its own (`--display`) for the titles, the
+ * labels and the buttons, and a glitch on what is pointed at or chosen. The text of a prompt keeps the
+ * typefaces of the other themes, in the list as in the editor: it is there to be read.
+ *
+ * All of it is under `:root[data-theme="cyberpunk"]`, and has to stay at the end of the file: several of
+ * these rules win over the ones above by coming after them, not by being more specific.
  */
 :root[data-theme="cyberpunk"] *,
 :root[data-theme="cyberpunk"] *::before {
@@ -2008,9 +2013,13 @@ textarea.pattern-text {
   background-image: repeating-linear-gradient(to bottom, rgb(0 240 255 / 0.04) 0 1px, transparent 1px 4px);
 }
 
+/* ----- Cyberpunk: lettering ----- */
+
 /* The name of the app, with its colours out of register and hazard stripes under it. */
 :root[data-theme="cyberpunk"] .brand {
-  font-family: var(--mono);
+  font-family: var(--display);
+  font-size: 22px;
+  line-height: 1;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
@@ -2028,25 +2037,117 @@ textarea.pattern-text {
   background: repeating-linear-gradient(-45deg, var(--accent) 0 3px, transparent 3px 6px);
 }
 
+/* The typeface is narrow and low: a title is a size above the one it replaces, on a line of the same height. */
 :root[data-theme="cyberpunk"] :is(h1, h2) {
+  font-family: var(--display);
+  font-weight: 700;
+  line-height: 1.2;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-:root[data-theme="cyberpunk"] :is(.nav-heading, .rows-heading, .scratch-label, .setting h3, .sessions h3, .tile dt, .chart figcaption, .sessions h2, .review-heading) {
+:root[data-theme="cyberpunk"] :is(.list-head h1, .modal h2, .dialog-head h2) {
+  font-size: 18px;
+}
+
+:root[data-theme="cyberpunk"] :is(.activity-head h1, .fullpage h1) {
+  font-size: 24px;
+}
+
+:root[data-theme="cyberpunk"] .welcome h1 {
+  font-size: 32px;
+}
+
+:root[data-theme="cyberpunk"] :is(.nav-heading, .rows-heading, .scratch-label, .field-label, .setting h3, .sessions h3, .tile dt, .chart figcaption, .sessions h2, .review-heading) {
+  font-family: var(--display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="cyberpunk"] :is(.btn, .tab, .rows-more, .nav-item) {
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+/*
+ * Capitals are wider than the text they replace: the buttons are a size under the rest, and have less room at
+ * the sides (see the cut corners), so that the row of them above the editor is no longer than in the other themes.
+ */
+:root[data-theme="cyberpunk"] .btn {
+  font-size: 13px;
+  letter-spacing: 0.05em;
+}
+
+:root[data-theme="cyberpunk"] .editor-head .field-label {
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+}
+
+:root[data-theme="cyberpunk"] :is(.btn.primary, .btn.danger, .nav-item[aria-current="page"]) {
+  font-weight: 700;
+}
+
+/* What is read as a figure or a date: the small print of a screen. */
+:root[data-theme="cyberpunk"] :is(.row-meta, .nav-count, .heat, .heat-legend, .gridline span, .bars-axis) {
   font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.1em;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-:root[data-theme="cyberpunk"] :is(.btn, .tab, .rows-more) {
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+/* Yellow is for what is selected and for the main button: a page of links in it would be all yellow. */
+:root[data-theme="cyberpunk"] .link,
+:root[data-theme="cyberpunk"] summary.session::after {
+  color: var(--neon);
 }
 
-/* Capitals are wider: less room at the sides, so that a row of buttons is as long as in the other themes. */
+/* ----- Cyberpunk: cut corners ----- */
+
+/*
+ * A corner cut off, `--cut` wide. The cut takes the border with it: a gradient draws it again along the cut,
+ * in `--edge` and `--edge-width` thick, 0.7071 being the distance from the corner to the cut, for a cut of 1.
+ * What is outside a cut shape is not drawn: a focus ring goes inside, a shadow is lost.
+ */
+:root[data-theme="cyberpunk"] .btn,
+:root[data-theme="cyberpunk"] .cm-button,
+:root[data-theme="cyberpunk"] .row-copy,
+:root[data-theme="cyberpunk"] .tile,
+:root[data-theme="cyberpunk"] select,
+:root[data-theme="cyberpunk"] input:not([type="checkbox"], [type="radio"]) {
+  --cut: 7px;
+  --edge: var(--line);
+  --edge-width: 1px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+  background-image: linear-gradient(315deg, var(--edge) calc(var(--cut) * 0.7071 + var(--edge-width)), transparent 0);
+  background-origin: border-box;
+}
+
+/* The bottom right corner of a text area is the handle that resizes it: the top one is cut. */
+:root[data-theme="cyberpunk"] textarea {
+  --cut: 10px;
+  --edge: var(--line);
+  --edge-width: 1px;
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+  background-image: linear-gradient(225deg, var(--edge) calc(var(--cut) * 0.7071 + var(--edge-width)), transparent 0);
+  background-origin: border-box;
+}
+
+/* A field shows the focus with its border, cut included: a ring would be outside. */
+:root[data-theme="cyberpunk"] :is(select, input:not([type="checkbox"], [type="radio"]), textarea):focus-visible {
+  --edge: var(--neon);
+  --edge-width: 2px;
+  outline: none;
+  border-color: var(--neon);
+  box-shadow: inset 0 0 0 1px var(--neon);
+}
+
+/* Less room at the sides of a button than in the other themes: see the lettering. */
 :root[data-theme="cyberpunk"] .btn {
   padding: 0 8px;
 }
@@ -2055,23 +2156,11 @@ textarea.pattern-text {
   padding: 0 13px;
 }
 
-/*
- * A corner cut off the buttons. The cut takes the border with it: a gradient draws it again along the cut,
- * 0.7071 being the distance from the corner to the cut, for a cut of 1.
- */
-:root[data-theme="cyberpunk"] .btn {
-  --cut: 7px;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
-  background-image: linear-gradient(315deg, var(--line) calc(var(--cut) * 0.7071 + 1px), transparent 0);
-  background-origin: border-box;
-}
-
 /* These have no border to draw again. */
 :root[data-theme="cyberpunk"] :is(.btn.quiet, .btn.primary, .btn.danger) {
   background-image: none;
 }
 
-/* What is outside a cut shape is not drawn: the focus ring goes inside. */
 :root[data-theme="cyberpunk"] .btn:focus-visible {
   outline-offset: -3px;
 }
@@ -2086,14 +2175,13 @@ textarea.pattern-text {
     -1px 0 0 var(--danger);
 }
 
-:root[data-theme="cyberpunk"] .nav-item[aria-current="page"] {
-  box-shadow: inset 3px 0 0 var(--accent);
+/* The knob of a switch is a square, as its track is. */
+:root[data-theme="cyberpunk"] .btn.switch::before {
+  background: var(--faint) linear-gradient(var(--sheet), var(--sheet)) 2px 50% / 8px 8px no-repeat;
 }
 
-/* Yellow is for what is selected and for the main button: a page of links in it would be all yellow. */
-:root[data-theme="cyberpunk"] .link,
-:root[data-theme="cyberpunk"] summary.session::after {
-  color: var(--neon);
+:root[data-theme="cyberpunk"] .btn.switch[aria-checked="true"]::before {
+  background: var(--accent) linear-gradient(var(--accent-ink), var(--accent-ink)) 12px 50% / 8px 8px no-repeat;
 }
 
 /* The windows lose their top left corner, and their shadow with it: the cut is drawn in yellow. */
@@ -2104,20 +2192,176 @@ textarea.pattern-text {
   background-origin: border-box;
 }
 
-:root[data-theme="cyberpunk"] .toast {
+:root[data-theme="cyberpunk"] :is(.toast, .chart-tip) {
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
   background: var(--accent);
   color: var(--accent-ink);
-  font-weight: 600;
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
-/* The name of the app jumps once, when the theme is chosen and when the app opens. */
+/* A button takes the typeface of what it is in, not its capitals nor its spacing. */
+:root[data-theme="cyberpunk"] .toast-undo {
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+/* ----- Cyberpunk: the sidebar and the list ----- */
+
+/* Pointed at: a cyan line on the left. Chosen: the yellow one. Both lose a corner. */
+:root[data-theme="cyberpunk"] .nav-item {
+  --cut: 9px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+}
+
+:root[data-theme="cyberpunk"] .nav-item:focus-visible {
+  outline-offset: -2px;
+}
+
+:root[data-theme="cyberpunk"] .nav-item:hover {
+  box-shadow: inset 2px 0 0 var(--neon);
+}
+
+:root[data-theme="cyberpunk"] .nav-item:is([aria-current="page"], [aria-pressed="true"]) {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* The line under the name of each part of the list starts in yellow. */
+:root[data-theme="cyberpunk"] .rows-heading {
+  background-image: linear-gradient(to right, var(--accent) 22px, var(--line) 0);
+  background-size: calc(100% - 28px) 1px;
+  background-position: 14px 100%;
+  background-repeat: no-repeat;
+}
+
+/* A row steps aside when it is chosen (see the glitches): that must not ask for a scroll bar. */
+:root[data-theme="cyberpunk"] .rows {
+  overflow-x: hidden;
+}
+
+:root[data-theme="cyberpunk"] .row:hover:not([aria-selected="true"])::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--neon);
+}
+
+:root[data-theme="cyberpunk"] .row[aria-selected="true"] {
+  --cut: 12px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+  background-image: linear-gradient(315deg, var(--accent) calc(var(--cut) * 0.7071 + 1.5px), transparent 0);
+}
+
+/* The marks and the copy icon are drawn with round ends and corners: square here. */
+:root[data-theme="cyberpunk"] .mark * {
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+
+:root[data-theme="cyberpunk"] .row-copy rect {
+  rx: 0;
+}
+
+:root[data-theme="cyberpunk"] .row-copy {
+  --edge: transparent;
+}
+
+:root[data-theme="cyberpunk"] .row-copy:hover {
+  --edge: var(--line);
+}
+
+/* ----- Cyberpunk: the Activity page ----- */
+
+/*
+ * A tile is a panel: darker than the page, a corner cut off, a yellow bracket in the opposite one, and its
+ * number in the small print, which is there for the look and is not read aloud. The number is under the text,
+ * beside the cut: a label or a note as wide as the tile would run into it anywhere else.
+ */
+:root[data-theme="cyberpunk"] .tiles {
+  gap: 12px;
+  counter-reset: tile;
+}
+
+/*
+ * Its label is in capitals, and takes two lines in a narrow window: the tiles of a row share their three
+ * lines (label, figure, note), so that the figures stay side by side.
+ */
+:root[data-theme="cyberpunk"] .tile {
+  --cut: 14px;
+  position: relative;
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  padding: 10px 12px 18px;
+  border: 1px solid var(--line);
+  background-color: var(--list);
+  background-image:
+    linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)),
+    linear-gradient(315deg, var(--edge) calc(var(--cut) * 0.7071 + var(--edge-width)), transparent 0);
+  background-size:
+    20px 2px,
+    2px 20px,
+    auto;
+  background-repeat: no-repeat;
+  counter-increment: tile;
+}
+
+:root[data-theme="cyberpunk"] .tile::after {
+  content: "0" counter(tile) / "";
+  position: absolute;
+  right: 17px;
+  bottom: 5px;
+  font: 10px/1 var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+:root[data-theme="cyberpunk"] .tile dd:not(.tile-note) {
+  font-family: var(--display);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: var(--accent);
+}
+
+:root[data-theme="cyberpunk"] .bar-slot:hover .bar {
+  background: var(--neon);
+  filter: none;
+}
+
+:root[data-theme="cyberpunk"] .heat-cell:is(:hover, [aria-pressed="true"]) {
+  outline-color: var(--neon);
+}
+
+/* ----- Cyberpunk: glitches ----- */
+
+/*
+ * Three of them, each played once: the name of the app when the theme is chosen and when the app opens, what
+ * is pointed at, and what is chosen. The last one is declared after the second: an item that is both chosen
+ * and pointed at has the last one only, and does not start again when the pointer leaves it.
+ */
 @media (prefers-reduced-motion: no-preference) {
   :root[data-theme="cyberpunk"] .brand {
     animation: cyber-glitch 700ms steps(1, end);
   }
+
+  :root[data-theme="cyberpunk"] :is(.btn:not(:disabled), .nav-item, .tab, .rows-more):hover,
+  :root[data-theme="cyberpunk"] .row:hover .row-title {
+    animation: cyber-jolt 220ms steps(1, end);
+  }
+
+  :root[data-theme="cyberpunk"] :is(.row[aria-selected="true"], .nav-item[aria-current="page"], .nav-item[aria-pressed="true"], .tab[aria-selected="true"]) {
+    animation: cyber-select 320ms steps(1, end);
+  }
 }
 
+/* In each of them a value holds until the next one: nothing slides. */
 @keyframes cyber-glitch {
   0% {
     transform: translate(3px, 0);
@@ -2156,3 +2400,60 @@ textarea.pattern-text {
     transform: translate(-1px, 0);
   }
 }
+
+/* Pointed at: a step aside, with the colours apart. */
+@keyframes cyber-jolt {
+  0% {
+    transform: translateX(2px);
+    text-shadow:
+      -2px 0 0 var(--neon),
+      2px 0 0 var(--danger);
+  }
+
+  30% {
+    transform: translateX(-2px) skewX(-8deg);
+    text-shadow:
+      2px 0 0 var(--neon),
+      -2px 0 0 var(--danger);
+  }
+
+  60% {
+    transform: none;
+    text-shadow:
+      1px 0 0 var(--neon),
+      -1px 0 0 var(--danger);
+  }
+}
+
+/* Chosen: shown in slices that are not in line, then whole. */
+@keyframes cyber-select {
+  0% {
+    transform: translateX(6px);
+    clip-path: inset(0 0 55% 0);
+    text-shadow:
+      3px 0 0 var(--neon),
+      -3px 0 0 var(--danger);
+  }
+
+  20% {
+    transform: translateX(-5px);
+    clip-path: inset(45% 0 0 0);
+    text-shadow:
+      -3px 0 0 var(--neon),
+      3px 0 0 var(--danger);
+  }
+
+  40% {
+    transform: translateX(3px);
+    clip-path: inset(20% 0 30% 0);
+  }
+
+  60% {
+    transform: none;
+    clip-path: inset(0);
+    text-shadow:
+      1px 0 0 var(--neon),
+      -1px 0 0 var(--danger);
+  }
+}
+

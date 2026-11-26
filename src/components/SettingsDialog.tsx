@@ -132,7 +132,7 @@ export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onS
               </div>
               <p className="setting-note">
                 “Same as the system” follows the light or dark mode of this computer. Cyberpunk is a dark theme of its
-                own: yellow on black, and cut corners.
+                own: yellow on black, cut corners, and glitches, which stop when this computer is set to reduce motion.
               </p>
             </section>
           </>
