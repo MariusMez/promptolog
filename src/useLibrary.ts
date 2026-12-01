@@ -5,6 +5,7 @@ import {
   byProject,
   createProject,
   createPrompt,
+  deleteTag,
   discardIfEmpty,
   ensureLibrary,
   finalizeName,
@@ -18,16 +19,19 @@ import {
   savePrompt,
   scanLibrary,
   setPinned,
+  setTags,
   setUsed,
   trashProject,
   trashPrompt,
   unmergeProject,
+  writeTags,
   type CapturedPrompt,
   type ImportGroup,
   type MergedProject,
 } from "./lib/library";
 import { copyText, getFs, getRoot, saveRoot } from "./lib/platform";
 import { textKey } from "./lib/sources/lines";
+import type { Tag } from "./lib/tags";
 import { isProvisionalName } from "./lib/text";
 import { INBOX, type Library, type Prompt } from "./lib/types";
 
@@ -70,7 +74,7 @@ export function useLibrary() {
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [root, setRoot] = useState("");
-  const [lib, setLib] = useState<Library>({ projects: [], prompts: [] });
+  const [lib, setLib] = useState<Library>({ projects: [], prompts: [], tags: [] });
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [focusUid, setFocusUid] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -231,11 +235,13 @@ export function useLibrary() {
     [flush],
   );
 
+  /** Open a new, empty prompt in `project`. `tags` are those it starts with: the tag the list is kept to. */
   const create = useCallback(
-    async (project: string) => {
-      const prompt = await enqueue((fs, root) => createPrompt(fs, root, project));
+    async (project: string, tags: string[] = []) => {
+      const prompt = await enqueue((fs, root) => createPrompt(fs, root, project, "", { tags }));
       if (!prompt) return;
       commit((l) => ({
+        ...l,
         projects: l.projects.includes(project) ? l.projects : [...l.projects, project].sort(byProject),
         prompts: [prompt, ...l.prompts],
       }));
@@ -283,6 +289,46 @@ export function useLibrary() {
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [enqueue],
+  );
+
+  /** Put a tag on a prompt, or take it off. */
+  const tag = useCallback(
+    (uid: string, id: string, on: boolean) =>
+      enqueue(async (fs, root) => {
+        const prompt = find(uid);
+        if (!prompt || prompt.tags.includes(id) === on) return;
+        replace(await setTags(fs, root, prompt, on ? [...prompt.tags, id] : prompt.tags.filter((other) => other !== id)));
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [enqueue],
+  );
+
+  /**
+   * Change the tags of the library: one more, another label, another colour. `change` is given the tags as
+   * they are when its turn comes, and the form checks what it sends first: an error here is a toast.
+   */
+  const changeTags = useCallback(
+    (change: (tags: Tag[]) => Tag[]) =>
+      enqueue(async (fs, root) => {
+        const tags = change(libRef.current.tags);
+        await writeTags(fs, root, tags);
+        commit((l) => ({ ...l, tags }));
+      }),
+    [commit, enqueue],
+  );
+
+  /** Delete a tag, and take it off every prompt that has it. */
+  const removeTag = useCallback(
+    (id: string) =>
+      enqueue(async (fs, root) => {
+        const tags = await deleteTag(fs, root, id);
+        commit((l) => ({
+          ...l,
+          tags,
+          prompts: l.prompts.map((p) => (p.tags.includes(id) ? { ...p, tags: p.tags.filter((other) => other !== id) } : p)),
+        }));
+      }),
+    [commit, enqueue],
   );
 
   const copy = useCallback(
@@ -361,6 +407,7 @@ export function useLibrary() {
       await queue.current;
       const name = await renameProject(fsRef.current, rootRef.current, from, to);
       commit((l) => ({
+        ...l,
         projects: l.projects.map((p) => (p === from ? name : p)).sort(byProject),
         prompts: l.prompts.map((p) => (p.project === from ? { ...p, project: name, id: `${name}/${p.fileName}` } : p)),
       }));
@@ -377,6 +424,7 @@ export function useLibrary() {
         const trashed = await trashProject(fs, root, project);
         const gone = libRef.current.prompts.filter((p) => p.project === project);
         commit((l) => ({
+          ...l,
           projects: l.projects.filter((p) => p !== project),
           prompts: l.prompts.filter((p) => p.project !== project),
         }));
@@ -388,6 +436,7 @@ export function useLibrary() {
           void enqueue(async (fs2, root2) => {
             const name = await restoreProject(fs2, root2, trashed);
             commit((l) => ({
+              ...l,
               projects: [...l.projects, name].sort(byProject),
               prompts: [...gone.map((p) => ({ ...p, project: name, id: `${name}/${p.fileName}` })), ...l.prompts],
             }));
@@ -412,6 +461,7 @@ export function useLibrary() {
             const merged = await mergeProject(fs, root, project, into);
             done.push(merged);
             commit((l) => ({
+              ...l,
               projects: [...new Set([...l.projects.filter((p) => p !== project), into])].sort(byProject),
               prompts: rehomed(l.prompts, project, into, merged.moved.map((file) => [file.from, file.to])),
             }));
@@ -430,6 +480,7 @@ export function useLibrary() {
                   for (const merged of [...done].reverse()) {
                     const back = await unmergeProject(fs2, root2, merged);
                     commit((l) => ({
+                      ...l,
                       projects: [...new Set([...l.projects, back.project])].sort(byProject),
                       prompts: rehomed(l.prompts, into, back.project, back.moved.map((file) => [file.to, file.from])),
                     }));
@@ -452,6 +503,7 @@ export function useLibrary() {
       const created = await enqueue((fs, root) => importPrompts(fs, root, groups, { markUsed: markAsUsed }));
       if (!created) return 0;
       commit((l) => ({
+        ...l,
         projects: [...new Set([...l.projects, ...created.map((p) => p.project)])].sort(byProject),
         prompts: [...created, ...l.prompts],
       }));
@@ -473,6 +525,7 @@ export function useLibrary() {
         if (items.length === 0) return 0;
         const added = await addCaptured(fs, root, items, (done) => onProgress?.(done, items.length));
         commit((l) => ({
+          ...l,
           projects: [...new Set([...l.projects, ...added.map((p) => p.project)])].sort(byProject),
           prompts: [...added, ...l.prompts],
         }));
@@ -491,7 +544,7 @@ export function useLibrary() {
       setRoot(path);
       selectedRef.current = null;
       setSelectedUid(null);
-      libRef.current = { projects: [], prompts: [] };
+      libRef.current = { projects: [], prompts: [], tags: [] };
       setPhase("loading");
       try {
         await ensureLibrary(fsRef.current!, path);
@@ -522,6 +575,9 @@ export function useLibrary() {
     copy,
     markUsed,
     pin,
+    tag,
+    changeTags,
+    removeTag,
     move,
     remove,
     addProject,

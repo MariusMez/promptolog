@@ -2,14 +2,19 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEve
 import { MOD } from "../lib/platform";
 import { excerpt } from "../lib/search";
 import { sourceLabel } from "../lib/sources";
+import { tagsOf, type Tag } from "../lib/tags";
 import { previewOf, shortDate, titleOf } from "../lib/text";
 import { INBOX, type Origin, type Prompt, type View } from "../lib/types";
-import { CopyIcon, Marked, statusOf, StatusMark } from "./bits";
+import { CopyIcon, Marked, statusOf, StatusMark, tagColor, TagChip } from "./bits";
 import { ListResizer } from "./ListResizer";
 
 interface Props {
   view: View;
   prompts: Prompt[];
+  /** The tags of the library: a row shows those of its prompt. */
+  tags: Tag[];
+  /** Back to every prompt of the view, when the list is kept to one tag. */
+  onClearTag: () => void;
   /** Search words; empty when not searching. */
   terms: string[];
   query: string;
@@ -80,7 +85,7 @@ function Scratchpad({ inputRef, text, onText, onSave }: { inputRef: RefObject<HT
 const PAGE = 200;
 
 export function PromptList(props: Props) {
-  const { view, prompts, terms, query, onQuery, origins, origin, searchRef, selectedUid, onSelect, onCopy, onNew } = props;
+  const { view, prompts, tags, terms, query, onQuery, origins, origin, searchRef, selectedUid, onSelect, onCopy, onNew } = props;
   const searching = terms.length > 0;
   const listRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState(false);
@@ -90,7 +95,7 @@ export function PromptList(props: Props) {
 
   useEffect(() => setRenaming(false), [view]);
   // Another list starts from its top.
-  useEffect(() => setShown(PAGE), [view.kind === "project" ? view.name : null, origin, query]);
+  useEffect(() => setShown(PAGE), [view.kind === "project" ? view.name : null, view.tag, origin, query]);
 
   // Out of a search, the list has up to three parts: what is copied again and again, what waits, and the history.
   const sections: [heading: string, prompts: Prompt[]][] = searching
@@ -153,6 +158,7 @@ export function PromptList(props: Props) {
     const preview = rest && !rest.startsWith(title.replace(/…$/, "").slice(0, 60)) ? rest : "";
     const showProject = searching || view.kind === "all";
     const status = statusOf(p);
+    const own = tagsOf(p, tags);
     return (
       <div
         key={p.uid}
@@ -179,6 +185,9 @@ export function PromptList(props: Props) {
             {showProject && <span className="row-project">{p.project}</span>}
             <span>{status === "used" && p.usedAt ? `Used ${shortDate(p.usedAt)}` : shortDate(p.created)}</span>
             {p.source && <span>{sourceLabel(p.source)}</span>}
+            {own.map((tag) => (
+              <TagChip key={tag.id} tag={tag} />
+            ))}
           </div>
         </div>
         <button
@@ -197,8 +206,11 @@ export function PromptList(props: Props) {
   };
 
   const heading = view.kind === "all" ? "All prompts" : view.name;
+  // The tag the list is kept to, out of a search: a search looks everywhere.
+  const tag = searching ? undefined : tags.find((t) => t.id === view.tag);
   // The Inbox is always there: it can be neither renamed nor deleted. Other projects can be merged into it.
-  const project = !searching && view.kind === "project" ? view.name : null;
+  // Under a tag the list is a part of the project: what is done to the whole project is not offered there.
+  const project = !searching && !tag && view.kind === "project" ? view.name : null;
   const ownProject = project !== INBOX ? project : null;
   const { onMergeInto } = props;
 
@@ -239,6 +251,20 @@ export function PromptList(props: Props) {
         ) : (
           <>
             <h1>{searching ? `${prompts.length} found` : heading}</h1>
+            {tag && (
+              <button
+                className="tag tag-filter"
+                style={tagColor(tag.color)}
+                title={`Only the prompts tagged “${tag.label}” are listed. Click to list them all.`}
+                aria-label={`Tagged “${tag.label}”: list every prompt of ${heading}`}
+                onClick={props.onClearTag}
+              >
+                {tag.label}
+                <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true">
+                  <path d="M2 2l6 6M8 2 2 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+              </button>
+            )}
             {ownProject && (
               <button
                 className="link"
@@ -290,7 +316,9 @@ export function PromptList(props: Props) {
         ) : ordered.length === 0 ? (
           <p className="empty">
             {origin === "all"
-              ? `Nothing here yet. Press ${MOD}N and start typing: the first line becomes the title.`
+              ? tag
+                ? `No prompt here is tagged “${tag.label}”. Press ${MOD}N to write one, or open a prompt and choose the tag above its text.`
+                : `Nothing here yet. Press ${MOD}N and start typing: the first line becomes the title.`
               : origin === "here"
                 ? "Nothing here was written in Promptolog."
                 : `Nothing here was typed in ${sourceLabel(origin)}.`}

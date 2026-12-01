@@ -1,3 +1,5 @@
+import type { Tag } from "./tags";
+
 /** One prompt = one plain text file inside a project folder. */
 export interface Prompt {
   /** Stable for the session, survives renames and moves. Used as React key. */
@@ -17,6 +19,8 @@ export interface Prompt {
   usedAt: string | null;
   /** True for a reusable prompt: one that is copied again and again, and that copying does not mark as used. */
   pinned: boolean;
+  /** The ids of its tags (see lib/tags.ts); empty for most prompts. One that names no tag of the library is not shown. */
+  tags: string[];
   /** The tool the prompt was typed in, for one brought in from there (see lib/sources); absent when written here. */
   source?: string;
   /** What names the prompt in that tool's history: a second import skips the ones already here. */
@@ -27,6 +31,8 @@ export interface Library {
   /** Folder names, Inbox first, then alphabetical. */
   projects: string[];
   prompts: Prompt[];
+  /** The tags a prompt of any project can have, in the order they were made. */
+  tags: Tag[];
 }
 
 /** Folder that receives prompts not assigned to a project yet. */
@@ -35,8 +41,8 @@ export const INBOX = "Inbox";
 /** The project an import files the reusable prompts it makes under: a wording found in several projects has no other. */
 export const REUSABLE = "Reusable";
 
-/** Which prompts the list shows. */
-export type View = { kind: "all" } | { kind: "project"; name: string };
+/** Which prompts the list shows: all of them or those of one project, and with `tag`, those that have this tag (its id). */
+export type View = { kind: "all"; tag?: string } | { kind: "project"; name: string; tag?: string };
 
 /** Which prompts the list keeps, by where they were typed: everywhere, in Promptolog, or in one tool (its `source`). */
 export type Origin = "all" | "here" | (string & {});

@@ -73,8 +73,14 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const scratchRef = useRef<HTMLTextAreaElement>(null);
 
-  // A project can disappear (renamed or removed outside the app): fall back to everything.
-  const currentView: View = view.kind === "project" && !lib.projects.includes(view.name) ? { kind: "all" } : view;
+  // A project can disappear (renamed or removed outside the app): fall back to everything. A tag can too
+  // (deleted in Settings): fall back to the whole project. The same object as long as nothing of it changes.
+  const currentView = useMemo<View>(() => {
+    if (view.kind === "project" && !lib.projects.includes(view.name)) return { kind: "all" };
+    if (view.tag && !lib.tags.some((tag) => tag.id === view.tag)) return view.kind === "all" ? { kind: "all" } : { kind: "project", name: view.name };
+    return view;
+  }, [view, lib.projects, lib.tags]);
+  const viewTag = lib.tags.find((tag) => tag.id === currentView.tag);
   const terms = useMemo(() => queryTerms(query), [query]);
   const searching = terms.length > 0;
   // The tools some prompt came from, in a stable order; the choice of one that has none left falls back to everything.
@@ -87,11 +93,12 @@ export default function App() {
     const inView = lib.prompts.filter(
       (p) =>
         (currentView.kind === "all" || p.project === currentView.name) &&
+        (!currentView.tag || p.tags.includes(currentView.tag)) &&
         (currentOrigin === "all" || (currentOrigin === "here" ? !p.source : p.source === currentOrigin)),
     );
     return inView.sort((a, b) => b.created.localeCompare(a.created));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lib.prompts, query, searching, currentOrigin, currentView.kind, currentView.kind === "project" ? currentView.name : ""]);
+  }, [lib.prompts, query, searching, currentOrigin, currentView]);
 
   const selected = lib.prompts.find((p) => p.uid === api.selectedUid) ?? null;
   const deletingCount = deleting ? lib.prompts.filter((p) => p.project === deleting).length : 0;
@@ -108,10 +115,11 @@ export default function App() {
   const newPrompt = useCallback(
     (project?: string) => {
       setQuery("");
-      void api.create(project ?? (currentView.kind === "project" ? currentView.name : INBOX));
+      // Written in a list kept to one tag, a prompt has that tag: it would not be in the list otherwise.
+      void api.create(project ?? (currentView.kind === "project" ? currentView.name : INBOX), currentView.tag ? [currentView.tag] : []);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [api.create, currentView.kind, currentView.kind === "project" ? currentView.name : ""],
+    [api.create, currentView],
   );
 
   const setScratch = (text: string) => {
@@ -287,6 +295,8 @@ export default function App() {
       <PromptList
         view={currentView}
         prompts={visible}
+        tags={lib.tags}
+        onClearTag={() => setView(currentView.kind === "all" ? { kind: "all" } : { kind: "project", name: currentView.name })}
         terms={terms}
         query={query}
         onQuery={setQuery}
@@ -332,6 +342,12 @@ export default function App() {
             key={selected.uid} // a suggestion from Ollama is about one prompt, and does not follow the selection to the next
             prompt={selected}
             projects={lib.projects}
+            tags={lib.tags}
+            onTag={(id, on) => void api.tag(selected.uid, id, on)}
+            onManageTags={() => {
+              setSettingsTab("tags");
+              openSettings();
+            }}
             autoFocus={api.focusUid === selected.uid}
             similar={similar}
             ollama={ollama}
@@ -348,6 +364,7 @@ export default function App() {
           <Activity
             prompts={lib.prompts}
             view={currentView}
+            tag={viewTag}
             sessionGap={sessionGap}
             onOpen={(uid) => {
               setQuery("");
@@ -454,6 +471,9 @@ export default function App() {
           sources={sources}
           projects={lib.projects}
           prompts={lib.prompts}
+          tags={lib.tags}
+          onChangeTags={(change) => void api.changeTags(change)}
+          onRemoveTag={(id) => void api.removeTag(id)}
           onImportFrom={reviewFrom}
           onClose={() => setSettingsOpen(false)}
         />

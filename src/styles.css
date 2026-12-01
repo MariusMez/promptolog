@@ -22,6 +22,16 @@
   --heat-2: #8f8ae1;
   --heat-3: #7266d5;
   --heat-4: #5a3fc8;
+  /* The colours of the tags (see lib/tags.ts), each one dark enough here to be told apart on the sheet. */
+  --tag-red: #c8372d;
+  --tag-orange: #c2620a;
+  --tag-yellow: #a17a00;
+  --tag-green: #2e8540;
+  --tag-teal: #0f7f86;
+  --tag-blue: #2b6cd4;
+  --tag-purple: #7b47c9;
+  --tag-pink: #c0398a;
+  --tag-gray: #6b7686;
 
   --ui: "Atkinson Hyperlegible Next Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -61,6 +71,15 @@
     --heat-2: #726eaf;
     --heat-3: #8f86d7;
     --heat-4: #ab9dff;
+    --tag-red: #ff8a80;
+    --tag-orange: #f5a65b;
+    --tag-yellow: #e6c453;
+    --tag-green: #6fcf87;
+    --tag-teal: #4fc9cf;
+    --tag-blue: #7fb0ff;
+    --tag-purple: #b99cff;
+    --tag-pink: #f48cc6;
+    --tag-gray: #9ba7b8;
   }
 }
 
@@ -82,6 +101,15 @@
   --heat-2: #726eaf;
   --heat-3: #8f86d7;
   --heat-4: #ab9dff;
+  --tag-red: #ff8a80;
+  --tag-orange: #f5a65b;
+  --tag-yellow: #e6c453;
+  --tag-green: #6fcf87;
+  --tag-teal: #4fc9cf;
+  --tag-blue: #7fb0ff;
+  --tag-purple: #b99cff;
+  --tag-pink: #f48cc6;
+  --tag-gray: #9ba7b8;
 }
 
 /*
@@ -107,6 +135,15 @@
   --heat-2: #a59d10;
   --heat-3: #d2c60d;
   --heat-4: #fcee0a;
+  --tag-red: #ff2f5b;
+  --tag-orange: #ff8a1f;
+  --tag-yellow: #fcee0a;
+  --tag-green: #39ff88;
+  --tag-teal: #00f0ff;
+  --tag-blue: #4d8dff;
+  --tag-purple: #b967ff;
+  --tag-pink: #ff4fd8;
+  --tag-gray: #93a9b0;
   /* The second colour of this theme, which the others do not have. */
   --neon: #00f0ff;
   /* Its typeface for the titles, the labels and the buttons: main.tsx loads it. */
@@ -286,6 +323,7 @@ input[type="search"],
 .rename input,
 .setting-row input,
 .source-map-row input,
+.tag-label,
 .group-name {
   height: 28px;
   border: 1px solid var(--line);
@@ -404,6 +442,68 @@ input[type="search"],
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+
+/* The tags of a project, listed under it once unfolded: each one keeps the list to the prompts that have it. */
+.nav-node {
+  position: relative;
+}
+
+/* With a tag in use, every entry leaves room on its left for the arrow that unfolds the tags. */
+.sidebar.has-tags .nav-item {
+  padding-left: 24px;
+}
+
+.nav-fold {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  left: 3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+
+.nav-fold:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+
+.nav-fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.sidebar .nav-item.nav-tag {
+  height: 26px;
+  padding-left: 36px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.sidebar .nav-item.nav-tag[aria-current="page"] {
+  color: var(--ink);
+}
+
+.nav-tag::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tag);
+}
+
+/* How many prompts have the tag, used or not: not the prompts waiting, which the number of the project counts. */
+.nav-tag .nav-count {
+  color: var(--faint);
+  font-weight: 500;
 }
 
 .new-project {
@@ -636,7 +736,9 @@ input[type="search"],
 
 .row-meta {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
   margin-top: 3px;
   font-size: 12px;
   color: var(--faint);
@@ -755,6 +857,28 @@ input[type="search"],
   margin-left: 6px;
   color: var(--faint);
   white-space: nowrap;
+}
+
+/* The tags of the library, each one a button that puts it on the prompt or takes it off. */
+.editor-tags {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 92px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.editor-tags .field-label {
+  margin-right: 2px;
+}
+
+.editor-tags .link {
+  margin-left: 4px;
+  font-size: 12.5px;
 }
 
 .editor-body {
@@ -1272,6 +1396,158 @@ details[open] > summary.session::after {
 
 .sessions > .link {
   margin-top: 12px;
+}
+
+/* ---------- tags ---------- */
+
+/* A tag: its label on a wash of its colour, after a dot of it. `--tag` is set where the tag is drawn (`tagColor`). */
+.tag {
+  --tag: var(--tag-gray);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 18px;
+  padding: 0 7px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--hover);
+  background: color-mix(in srgb, var(--tag) 17%, transparent);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.tag::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tag);
+}
+
+/* Above the editor. Not on the prompt: an outline and a ring. On it: the wash and the dot, as in the list. */
+.tag-toggle {
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.tag-toggle[aria-pressed="true"] {
+  border-color: var(--tag);
+  font-weight: 650;
+}
+
+.tag-toggle[aria-pressed="false"] {
+  border-color: var(--line);
+  background: none;
+  color: var(--muted);
+}
+
+.tag-toggle[aria-pressed="false"]::before {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--tag);
+}
+
+.tag-toggle[aria-pressed="false"]:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Next to the name of the list, the tag it is kept to: a click lists every prompt again. */
+.tag-filter {
+  height: 20px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.tag-filter:hover {
+  border-color: var(--tag);
+}
+
+.tag-filter svg {
+  flex: none;
+  color: var(--muted);
+}
+
+/* The tags in Settings: one row each, and a last one for the tag to add. */
+.tag-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 28px;
+}
+
+.tag-row .form-problem {
+  width: 100%;
+  margin: 0;
+}
+
+.tag-label {
+  flex: 1;
+  min-width: 120px;
+}
+
+.tag-count {
+  min-width: 78px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tag-new {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* The colours to choose from. The chosen one is whole, with a ring; the others are pale until pointed at. */
+.swatches {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+.swatch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--tag);
+  opacity: 0.3;
+  cursor: pointer;
+}
+
+.swatch:hover {
+  opacity: 0.7;
+}
+
+.swatch:checked {
+  opacity: 1;
+  box-shadow:
+    0 0 0 2px var(--sheet),
+    0 0 0 3.5px var(--tag);
+}
+
+.swatch:focus-visible {
+  outline-offset: 4px;
 }
 
 /* ---------- toast ---------- */
@@ -2094,7 +2370,7 @@ textarea.pattern-text {
 }
 
 /* What is read as a figure or a date: the small print of a screen. */
-:root[data-theme="cyberpunk"] :is(.row-meta, .nav-count, .heat, .heat-legend, .gridline span, .bars-axis) {
+:root[data-theme="cyberpunk"] :is(.row-meta, .nav-count, .tag, .heat, .heat-legend, .gridline span, .bars-axis) {
   font-family: var(--mono);
   font-size: 10.5px;
   letter-spacing: 0.04em;

@@ -2,20 +2,23 @@ import { useState } from "react";
 import type { OllamaTask } from "../lib/ollama";
 import { inTauri, type Theme } from "../lib/platform";
 import type { SourceId } from "../lib/sources/types";
+import type { Tag } from "../lib/tags";
 import type { Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
 import type { SourcesApi } from "../useSources";
 import { Modal } from "./Modal";
 import { SourcesSettings } from "./SourcesSettings";
 import { panelOf, Tabs } from "./Tabs";
+import { TagsSettings } from "./TagsSettings";
 
 /** A pause this long is a day or more: beyond it the setting means nothing. */
 const LONGEST_GAP = 24 * 60;
 
-export type SettingsTab = "general" | "ollama" | "sources";
+export type SettingsTab = "general" | "tags" | "ollama" | "sources";
 
 const TABS: [SettingsTab, string][] = [
   ["general", "General"],
+  ["tags", "Tags"],
   ["ollama", "Ollama"],
   ["sources", "Sources"],
 ];
@@ -33,9 +36,13 @@ interface Props {
   onTheme: (theme: Theme) => void;
   ollama: OllamaApi;
   sources: SourcesApi;
-  /** The library: Settings says how many prompts came from each tool, and offers its projects for their folders. */
+  /** The library: Settings says how many prompts came from each tool or have each tag, and offers its projects for their folders. */
   projects: string[];
   prompts: Prompt[];
+  tags: Tag[];
+  /** Change the tags of the library, or delete one (see TagsSettings). */
+  onChangeTags: (change: (tags: Tag[]) => Tag[]) => void;
+  onRemoveTag: (id: string) => void;
   /** Open the review of an import from this tool. */
   onImportFrom: (source: SourceId) => void;
   onClose: () => void;
@@ -57,7 +64,7 @@ const THINKING_CHOICES: [OllamaTask, string][] = [
 ];
 
 /** The settings of the app, in tabs. Each one applies and is saved as soon as it is changed. */
-export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onSessionGap, theme, onTheme, ollama, sources, projects, prompts, onImportFrom, onClose }: Props) {
+export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onSessionGap, theme, onTheme, ollama, sources, projects, prompts, tags, onChangeTags, onRemoveTag, onImportFrom, onClose }: Props) {
   // What is typed in the field, which is not a usable number at every keystroke.
   const [gap, setGap] = useState(String(sessionGap));
 
@@ -80,7 +87,7 @@ export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onS
 
       <Tabs name="settings" tabs={TABS} tab={tab} onTab={onTab} labelledBy="settings-title" />
 
-      {/* One panel for the three tabs, made anew for each: a tab opens at its top. */}
+      {/* One panel for the four tabs, made anew for each: a tab opens at its top. */}
       <div key={tab} className="settings-panel" {...panelOf("settings", tab)}>
         {tab === "general" && (
           <>
@@ -137,6 +144,8 @@ export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onS
             </section>
           </>
         )}
+
+        {tab === "tags" && <TagsSettings tags={tags} prompts={prompts} onChange={onChangeTags} onRemove={onRemoveTag} />}
 
         {tab === "ollama" && (
           <>

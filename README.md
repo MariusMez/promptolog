@@ -17,7 +17,7 @@ npm run tauri build    # build Promptolog.app / the .dmg into src-tauri/target/r
 Other commands:
 
 ```sh
-npm test               # unit tests (library, search, grouping, patterns, activity, Ollama client, sources)
+npm test               # unit tests (library, tags, search, grouping, patterns, activity, Ollama client, sources)
 npm run dev            # UI only, in a browser, with an in-memory demo library
 npm run build          # type-check and build the front end
 ```
@@ -31,6 +31,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **Projects.** One folder per project, plus an Inbox for what is not filed yet. Move a prompt with the Project menu above the editor. Rename or delete a project with the links next to its name, above its list. "Merge…", next to them, is for a project that exists under several names, after an import for instance: tick the other names, and their prompts move into the project shown, with their dates. Undo is offered.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Reusable.** Some prompts are pasted again and again ("write an issue for this request"). Turn on "Reusable", above the editor, and the prompt is listed first in its project, under "Reusable": copying it does not mark it as used, and it is not counted in the numbers of the sidebar, which are the prompts waiting to be used. Search finds it like any other, with its own mark.
+- **Tags.** A tag is a name and a colour ("bug", "idea", "doc"), made in Settings, under Tags, and good for the prompts of every project. The row above the text of a prompt shows all of them: click one to put it on the prompt, click again to take it off. The list shows the tags of each prompt. In the sidebar, the arrow before a project (or before "All prompts") unfolds the tags its prompts have, with the number of prompts for each: choose one, and the list keeps to those prompts, until the tag next to its title is clicked. A prompt written while the list is kept to a tag has that tag. Deleting a tag takes it off its prompts and deletes none of them.
 - **Search.** `⌘K` (or `⌘⇧F`) searches every project at once, ignoring case and accents.
 - **Room for the list.** Drag the line between the list and the editor to make the list wider or narrower; the width is kept. A double click on the line brings the usual width back.
 - **Already written?** While you write, the footer points to earlier prompts that share most of their vocabulary.
@@ -38,7 +39,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 - **Activity.** Each prompt keeps the moment it was first written. The Activity page, at the bottom of the sidebar, shows the prompts written per day, the hours and weekdays you write on, and your work sessions: runs of prompts started less than an hour apart (you can change that pause in Settings). It covers what the list shows, everything or one project. Prompts imported by pasting are not counted, since nobody knows when they were written.
 - **Sources.** Most prompts are typed straight into an AI tool. Settings lists the tools that left a history on this computer (Claude Code, Codex, Gemini CLI), each one off until you turn it on; so does "Import prompts", under "From other tools". "Import now" shows what it found, by folder, with the project each folder goes to, and writes nothing before you confirm. "Keep importing" then brings in what you type there each time the window gets the focus: into the project of its folder, or into the Inbox. These prompts keep the date they were typed, arrive as used, and are counted by the Activity page. A menu above the list shows the prompts of one tool, or only those written here. See [Sources](#sources) for what is read.
 - **Import.** "Import prompts", at the bottom of the sidebar. Paste the content of one or several editor tabs: it is split into prompts on blank lines, grouped into suggested projects, and you correct the grouping before importing. When a wording comes back in three prompts or more, with another address or another subject each time, the review lists it under "Written several times", with `…` where the prompts differ: tick "Keep as a reusable prompt", correct the text if needed, and the import adds it as one more prompt, reusable, in the project "Reusable". Nothing is added unless ticked, and the prompts the wording was found in are imported as usual. The second tab, "From other tools", holds the sources, the same as in Settings.
-- **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS. Three tabs: General (the prompts folder, the pause that ends a work session, and the appearance: light, dark, the same as the system, which is the default, or Cyberpunk, a dark theme of its own: yellow on black, cut corners, a typeface of its own for the titles and the buttons, and a glitch on what is pointed at or chosen, which stops when the system is set to reduce motion), Ollama (the model, and which of its four actions may let that model think before it answers) and Sources.
+- **Settings.** `⌘,`, the Settings entry at the bottom of the sidebar, or "Settings…" in the application menu on macOS. Four tabs: General (the prompts folder, the pause that ends a work session, and the appearance: light, dark, the same as the system, which is the default, or Cyberpunk, a dark theme of its own: yellow on black, cut corners, a typeface of its own for the titles and the buttons, and a glitch on what is pointed at or chosen, which stops when the system is set to reduce motion), Tags (see above), Ollama (the model, and which of its four actions may let that model think before it answers) and Sources.
 - **Ollama (optional).** When a local Ollama server is running, the import can ask a model to group the prompts, and to tidy a wording you keep as a reusable prompt ("… met a jour la doc …" becomes "Mets à jour la doc …"), and the editor footer offers two actions. "What is missing?" lists three to five questions, in the language of the prompt, about what an AI would have to guess; "Add to my prompt" puts them under your text for you to answer in your own words, and `⌘Z` removes them. "Improve with Ollama" suggests a rewrite instead. Neither changes your text until you accept. Nothing is sent outside the machine.
 
 ## Where the data lives
@@ -50,7 +51,8 @@ By default `~/Promptolog` (change it in Settings). The folder must be inside you
   Inbox/
   My project/
     2026-11-11 1524 first words of the prompt.txt   <- the prompt, nothing else
-    _promptolog.json                                <- first-written / used dates, origin and "reusable" mark, per file name
+    _promptolog.json                                <- first-written / used dates, origin, "reusable" mark and tags, per file name
+  _tags.json                                        <- the tags: an id, a name and a colour each
   _trash/                                           <- deleted prompts and projects
 ```
 
@@ -59,7 +61,8 @@ By default `~/Promptolog` (change it in Settings). The folder must be inside you
 - "Delete" moves the file to `_trash/`. The app never erases a prompt that has text.
 - Deleting a project moves its whole folder to `_trash/`, under its own name (or `name (2)` when that one is taken). Move the folder back to bring the project back with its dates.
 - Merging a project into another moves everything in its folder to the folder of the other, a file whose name is taken there as `name (2).txt`. The emptied folder goes to `_trash/`.
-- If you rename a file outside the app, its used date is lost (the prompt shows as "to use"). The date it was written is read back from the timestamp at the start of the file name, so keep that part.
+- A prompt holds the ids of its tags, not their names: renaming a tag changes `_tags.json` and nothing else. The colour is one of nine names (`red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `gray`), which each theme draws in its own shade.
+- If you rename a file outside the app, its used date and its tags are lost (the prompt shows as "to use"). The date it was written is read back from the timestamp at the start of the file name, so keep that part.
 
 Sync and backup: put the folder in iCloud Drive or Dropbox, or make it a Git repository. The app re-reads the folder each time its window regains focus.
 
@@ -93,7 +96,8 @@ The files of the tools are not documented formats. Each reader says in its first
 ```
 src/
   lib/
-    library.ts     the on-disk library: scan, create, save, rename, move, merge, trash, import
+    library.ts     the on-disk library: scan, create, save, rename, move, merge, trash, import, tags
+    tags.ts        what a tag is, and the changes to the list of tags: one more, another name, another colour
     text.ts        titles, previews, file names, splitting pasted text
     search.ts      search, highlighting, "similar prompt" detection
     keywords.ts    keyword and URL extraction (French + English stop words)
@@ -111,8 +115,8 @@ src/
   useSources.ts    the import from other tools: reviewed first, then on its own when the window gets the focus
   useTray.ts       keeps the menu of the menu bar icon in step with the library
   components/      Sidebar, PromptList (with the scratchpad, and ListResizer, the line that sets its width),
-                   EditorPane, TextEditor, Activity, ImportDialog, Tabs, SourcesSettings (in Settings and
-                   in the import view), and the modal windows built on Modal: SettingsDialog, CaptureDialog,
+                   EditorPane, TextEditor, Activity, ImportDialog, Tabs, TagsSettings (the Tags tab of
+                   Settings), SourcesSettings (in Settings and in the import view), and the modal windows built on Modal: SettingsDialog, CaptureDialog,
                    ConfirmDialog, MergeDialog, SourceImportDialog (the review of an import from a tool)
 src-tauri/
   src/lib.rs               registers the plugins, and shows the window again on a Dock click (macOS)
@@ -133,6 +137,7 @@ Things you may want to change:
 - The project an import files the reusable prompts under: `REUSABLE` in `src/lib/types.ts`.
 - Ollama prompts: `IMPROVE_SYSTEM`, `REVIEW_SYSTEM`, `TIDY_SYSTEM` and `GROUP_SYSTEM` in `src/lib/ollama.ts`.
 - What an import from a tool leaves out: the shapes of commands and secrets in `src/lib/sources/noise.ts`, and the default shortest prompt, `DEFAULT_MIN_LENGTH` in `src/lib/sources/settings.ts`.
+- The colours a tag can have: `TAG_COLORS` in `src/lib/tags.ts`, with one variable `--tag-<name>` per colour in each theme, at the top of `src/styles.css`.
 - The colours: the variables at the top of `src/styles.css`. The dark ones are there twice, for a dark system and for the dark theme chosen in Settings. The Cyberpunk theme has its colours there too, and its shapes, lettering and glitches in the last section of the file; its typeface is `--display`, loaded in `src/main.tsx`.
 - How many rows the list shows before "Show more": `PAGE` in `src/components/PromptList.tsx`.
 - How wide the list starts, and how far it can be dragged: `LIST_WIDTH`, `LIST_MIN` and `LIST_MAX` in `src/components/ListResizer.tsx`, with the same figures in the `.list-pane` rule of `src/styles.css`.
@@ -152,4 +157,5 @@ Things you may want to change:
 - Chat exports (ChatGPT, Claude, the Gemini application) are not read yet.
 - A wording that comes back is looked for in pasted text only: not in the prompts already in the library, nor in what is imported from another tool. Its thresholds were set on one library of 5,000 prompts typed in a terminal, in French; there, what gets through by mistake is mostly an error message pasted three times. A sentence pasted in front of a long request, different each time, is not found: the common wording has to be at least half of a typical prompt.
 - The `…` of a reusable prompt is plain text, to replace by hand once the prompt is pasted: there are no fields to fill in.
+- Tags: search does not look at them, a pasted import and an import from a tool give none, and the tags keep the order they were made in. Deleting a tag has no undo. The menu bar icon does not show them.
 - A history of several thousand prompts makes each re-reading of the folder longer (two calls per file, in the background) when the window regains focus. The list shows 200 rows at a time.

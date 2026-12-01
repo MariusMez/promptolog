@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { highlight } from "../lib/search";
+import type { Tag, TagColor } from "../lib/tags";
 import type { Prompt } from "../lib/types";
 
 /** Where a prompt stands: kept to be copied again and again, waiting to be used, or used. */
@@ -45,4 +46,16 @@ export function CopyIcon() {
 export function Marked({ text, terms }: { text: string; terms: string[] }): ReactNode {
   if (terms.length === 0) return text;
   return highlight(text, terms).map((segment, i) => (segment.hit ? <mark key={i}>{segment.text}</mark> : segment.text));
+}
+
+/** Gives what it is set on the colour of a tag, as `--tag`: a variable of the theme, which the tag follows. */
+export const tagColor = (color: TagColor) => ({ "--tag": `var(--tag-${color})` }) as CSSProperties;
+
+/** A tag as it is shown on a prompt: its label on its colour, after a dot of that colour. */
+export function TagChip({ tag }: { tag: Tag }) {
+  return (
+    <span className="tag" style={tagColor(tag.color)}>
+      {tag.label}
+    </span>
+  );
 }

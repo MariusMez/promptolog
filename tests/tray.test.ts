@@ -14,6 +14,7 @@ const prompt = (body: string, created: string, usedAt: string | null = null, pin
   updated: created,
   usedAt,
   pinned,
+  tags: [],
 });
 
 describe("menu bar icon", () => {

@@ -12,13 +12,17 @@ import {
   writtenPrompts,
   type Session,
 } from "../lib/activity";
+import type { Tag } from "../lib/tags";
 import { clock, titleOf } from "../lib/text";
 import type { Prompt, View } from "../lib/types";
+import { TagChip } from "./bits";
 
 interface Props {
   prompts: Prompt[];
   /** The activity shown is that of the prompts the list shows: everything, or one project. */
   view: View;
+  /** The tag of the view, when the list is kept to one: the page covers the prompts that have it. */
+  tag?: Tag;
   /** Minutes without a new prompt that end a work session (a setting). */
   sessionGap: number;
   onOpen: (uid: string) => void;
@@ -139,7 +143,7 @@ function SessionRow({ session, showProjects, onOpen }: { session: Session; showP
  * When the prompts were written: a calendar of the last weeks, the hours and weekdays
  * they were started on, and the work sessions they form. Imported prompts are not counted.
  */
-export function Activity({ prompts, view, sessionGap, onOpen }: Props) {
+export function Activity({ prompts, view, tag, sessionGap, onOpen }: Props) {
   const scope = view.kind === "all" ? null : view.name;
   const root = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
@@ -157,10 +161,10 @@ export function Activity({ prompts, view, sessionGap, onOpen }: Props) {
   useEffect(() => {
     setDay(null);
     setShown(SESSIONS_SHOWN);
-  }, [scope]);
+  }, [scope, tag?.id]);
 
   const stats = useMemo(() => {
-    const scoped = scope === null ? prompts : prompts.filter((p) => p.project === scope);
+    const scoped = prompts.filter((p) => (scope === null || p.project === scope) && (!tag || p.tags.includes(tag.id)));
     const written = writtenPrompts(scoped);
     const sessions = sessionsOf(written, sessionGap);
     return {
@@ -172,7 +176,7 @@ export function Activity({ prompts, view, sessionGap, onOpen }: Props) {
       weekdays: countByWeekday(written),
       longest: sessions.reduce<Session | null>((best, s) => (best && best.end - best.start >= s.end - s.start ? best : s), null),
     };
-  }, [prompts, scope, sessionGap]);
+  }, [prompts, scope, tag?.id, sessionGap]);
   const { written, sessions, perDay, longest } = stats;
 
   const showTip: ShowTip = (target, value = "", label = "") => {
@@ -214,6 +218,7 @@ export function Activity({ prompts, view, sessionGap, onOpen }: Props) {
       <header className="activity-head">
         <h1>Activity</h1>
         <span>{scope ?? "All prompts"}</span>
+        {tag && <TagChip tag={tag} />}
       </header>
 
       {written.length === 0 ? (

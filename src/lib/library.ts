@@ -5,18 +5,22 @@
  *     Inbox/                      prompts not filed yet
  *     <Project name>/             one folder per project
  *       2026-11-11 1524 first words of the prompt.txt
- *       _promptolog.json          created / used dates, the "imported" and "pinned" marks and the origin, keyed by file name
+ *       _promptolog.json          created / used dates, the "imported" and "pinned" marks, the tags and the origin, keyed by file name
+ *     _tags.json                  the tags of the library: an id, a label and a colour each
  *     _trash/                     deleted prompts and projects, emptied folders of merged projects: kept until you empty it
  *
  * A prompt file contains the prompt text and nothing else.
  * Every function here is stateless: it takes the file-system adapter and the root path.
  */
 import { joinPath, type FsAdapter } from "./fs/types";
+import { parseTags, type Tag } from "./tags";
 import { cleanProjectName, fold, isProvisionalName, slugOf, stamp, stampOf, uniqueName } from "./text";
 import { INBOX, type Library, type Prompt } from "./types";
 
 export const META_FILE = "_promptolog.json";
 export const TRASH_DIR = "_trash";
+/** In the root, next to the project folders: the scan only takes folders there. */
+export const TAGS_FILE = "_tags.json";
 
 const PROMPT_FILE = /\.(txt|md)$/i;
 const isHidden = (name: string) => name.startsWith(".") || name.startsWith("_");
@@ -28,6 +32,8 @@ interface MetaEntry {
   imported?: boolean;
   /** Present (true) only for a reusable prompt. */
   pinned?: boolean;
+  /** The ids of the prompt's tags; absent when it has none. */
+  tags?: string[];
   /** For a prompt typed in another tool: that tool, and what names the prompt in its history. */
   source?: string;
   sourceId?: string;
@@ -41,11 +47,12 @@ interface Sidecar {
 }
 
 /** What the sidecar keeps about a prompt. */
-const entryOf = (prompt: Pick<Prompt, "created" | "usedAt" | "imported" | "pinned" | "source" | "sourceId">): MetaEntry => ({
+const entryOf = (prompt: Pick<Prompt, "created" | "usedAt" | "imported" | "pinned" | "tags" | "source" | "sourceId">): MetaEntry => ({
   created: prompt.created,
   usedAt: prompt.usedAt,
   ...(prompt.imported ? { imported: true } : {}),
   ...(prompt.pinned ? { pinned: true } : {}),
+  ...(prompt.tags.length > 0 ? { tags: prompt.tags } : {}),
   ...(prompt.source ? { source: prompt.source } : {}),
   ...(prompt.sourceId ? { sourceId: prompt.sourceId } : {}),
 });
@@ -104,6 +111,56 @@ function updateMeta(fs: FsAdapter, dir: string, change: (meta: MetaMap, sidecar:
   return next;
 }
 
+/* ---------- tags ---------- */
+
+/** The tags of the library. None while the file is not there, or cannot be read. */
+export async function readTags(fs: FsAdapter, root: string): Promise<Tag[]> {
+  try {
+    return parseTags(JSON.parse(await fs.readTextFile(joinPath(root, TAGS_FILE))));
+  } catch {
+    return [];
+  }
+}
+
+export async function writeTags(fs: FsAdapter, root: string, tags: Tag[]): Promise<void> {
+  await fs.mkdir(root);
+  await fs.writeTextFile(joinPath(root, TAGS_FILE), JSON.stringify({ version: 1, tags }, null, 2) + "\n");
+}
+
+/** Give a prompt these tags, by their ids, in place of the ones it had. */
+export async function setTags(fs: FsAdapter, root: string, prompt: Prompt, tags: string[]): Promise<Prompt> {
+  const ids = [...new Set(tags)];
+  await updateMeta(fs, joinPath(root, prompt.project), (meta) => {
+    const { tags: _were, ...entry } = { ...entryOf(prompt), ...meta[key(prompt.fileName)] };
+    meta[key(prompt.fileName)] = ids.length > 0 ? { ...entry, tags: ids } : entry;
+  });
+  return { ...prompt, tags: ids };
+}
+
+/**
+ * Delete a tag: it leaves the tags of the library, then every prompt that had it.
+ * Only the sidecars that name it are written again.
+ */
+export async function deleteTag(fs: FsAdapter, root: string, id: string): Promise<Tag[]> {
+  const tags = (await readTags(fs, root)).filter((tag) => tag.id !== id);
+  await writeTags(fs, root, tags);
+  const has = (entry: MetaEntry) => Array.isArray(entry.tags) && entry.tags.includes(id);
+  for (const project of await projectNames(fs, root)) {
+    if (isHidden(project)) continue;
+    const dir = joinPath(root, project);
+    if (!Object.values((await readSidecar(fs, dir)).prompts).some(has)) continue;
+    await updateMeta(fs, dir, (meta) => {
+      for (const [name, entry] of Object.entries(meta)) {
+        if (!has(entry)) continue;
+        const { tags: were = [], ...rest } = entry;
+        const left = were.filter((tag) => tag !== id);
+        meta[name] = left.length > 0 ? { ...rest, tags: left } : rest;
+      }
+    });
+  }
+  return tags;
+}
+
 /* ---------- reading ---------- */
 
 /** Run `task` over `items`, at most `limit` at a time (keeps open-file count low). */
@@ -132,7 +189,7 @@ export async function ensureLibrary(fs: FsAdapter, root: string): Promise<void> 
 export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[] = []): Promise<Library> {
   await ensureLibrary(fs, root);
   const uids = new Map(previous.map((p) => [p.id, p.uid]));
-  const top = await fs.readDir(root);
+  const [top, tags] = await Promise.all([fs.readDir(root), readTags(fs, root)]);
   const projects = top
     .filter((e) => e.isDirectory && !isHidden(e.name))
     .map((e) => e.name)
@@ -169,6 +226,7 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
         updated: new Date(mtime).toISOString(),
         usedAt: entry.usedAt ?? null,
         pinned: entry.pinned === true,
+        tags: Array.isArray(entry.tags) ? entry.tags.filter((id): id is string => typeof id === "string") : [],
         ...(typeof entry.source === "string" ? { source: entry.source } : {}),
         ...(typeof entry.sourceId === "string" ? { sourceId: entry.sourceId } : {}),
       };
@@ -177,7 +235,7 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
     }
   });
 
-  return { projects, prompts: read.filter((p): p is Prompt => p !== null) };
+  return { projects, prompts: read.filter((p): p is Prompt => p !== null), tags };
 }
 
 /* ---------- writing ---------- */
@@ -189,6 +247,8 @@ export interface NewPromptOptions {
   imported?: boolean;
   /** A reusable prompt from the start (a wording that an import found several times). */
   pinned?: boolean;
+  /** The ids of the tags it starts with: those of the list it was written in. */
+  tags?: string[];
   /** Name the file after its first line right away (imports). Otherwise it gets a timestamp name first. */
   named?: boolean;
 }
@@ -220,6 +280,7 @@ export async function createPrompt(
     updated: created.toISOString(),
     usedAt,
     pinned: options.pinned ?? false,
+    tags: [...new Set(options.tags ?? [])],
   };
   await updateMeta(fs, dir, (meta) => {
     meta[key(fileName)] = entryOf(prompt);
@@ -624,6 +685,7 @@ export async function addCaptured(
         updated: at,
         usedAt: at,
         pinned: false,
+        tags: [],
         source: item.source,
         sourceId: item.sourceId,
       };

@@ -34,6 +34,7 @@ const THINKING_KEY = "promptolog.ollamaThinking";
 const SOURCES_KEY = "promptolog.sources";
 const LIST_WIDTH_KEY = "promptolog.listWidth";
 const THEME_KEY = "promptolog.theme";
+const UNFOLDED_KEY = "promptolog.unfolded";
 
 const remember = (key: string, value: string) => {
   try {
@@ -100,6 +101,17 @@ export function getListWidth(): number | null {
   return Number.isFinite(saved) && saved > 0 ? saved : null;
 }
 export const saveListWidth = (width: number) => remember(LIST_WIDTH_KEY, String(width));
+
+/** The entries of the sidebar whose tags are listed under them: project names, and "" for "All prompts". */
+export function getUnfolded(): string[] {
+  try {
+    const saved: unknown = JSON.parse(recall(UNFOLDED_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((name): name is string => typeof name === "string") : [];
+  } catch {
+    return [];
+  }
+}
+export const saveUnfolded = (names: string[]) => remember(UNFOLDED_KEY, JSON.stringify(names));
 
 /** The look of the app: light or dark as the system is, or always the same one. */
 export type Theme = "system" | "light" | "dark" | "cyberpunk";

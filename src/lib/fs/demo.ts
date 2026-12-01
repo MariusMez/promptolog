@@ -1,4 +1,5 @@
-import { createPrompt } from "../library";
+import { createPrompt, writeTags } from "../library";
+import type { Tag } from "../tags";
 import { INBOX } from "../types";
 import { createMemoryFs } from "./memoryFs";
 
@@ -18,24 +19,31 @@ export async function createDemoFs() {
   /** A clock time some days back, as a number of days ago. */
   const on = (daysAgo: number, hours: number, minutes: number) =>
     (now - new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo, hours, minutes).getTime()) / day;
-  const seed: [project: string, daysAgo: number, used: boolean, body: string][] = [
-    ["Facturo", 0.02, false, "Sur la page https://app.facturo.example/invoices/1842 le total TTC n'est pas recalculé quand je change le taux de TVA d'une ligne.\n\nCorrige le calcul et ajoute un test qui couvre le changement de taux."],
-    ["Facturo", 0.2, false, "J'aimerais un export CSV des factures filtrées par client et par période, avec le montant HT, la TVA et le total TTC."],
+  // A few tags, to see them in the list and under the projects of the sidebar.
+  const tags: Tag[] = [
+    { id: "tbug", label: "bug", color: "red" },
+    { id: "tidee", label: "idée", color: "yellow" },
+    { id: "tdoc", label: "doc", color: "blue" },
+  ];
+  await writeTags(fs, root, tags);
+  const seed: [project: string, daysAgo: number, used: boolean, body: string, tags?: string[]][] = [
+    ["Facturo", 0.02, false, "Sur la page https://app.facturo.example/invoices/1842 le total TTC n'est pas recalculé quand je change le taux de TVA d'une ligne.\n\nCorrige le calcul et ajoute un test qui couvre le changement de taux.", ["tbug"]],
+    ["Facturo", 0.2, false, "J'aimerais un export CSV des factures filtrées par client et par période, avec le montant HT, la TVA et le total TTC.", ["tidee"]],
     ["Facturo", 2, true, "Lors de la création manuelle d'une facture, il faudrait élargir la modal et permettre de choisir le client depuis la fiche client existante."],
     ["Facturo", 6, true, "Le PDF d'une facture doit reprendre le logo, les mentions légales et le total TTC.\nVoir https://app.facturo.example/invoices/1842/pdf"],
     ["Serveurs", 1, false, "Écris un playbook Ansible pour appliquer les mises à jour de sécurité sur tous les serveurs Ubuntu sans redémarrer en journée."],
-    ["Serveurs", 4, true, "Le script de sauvegarde MySQL échoue sur le serveur de préproduction : regarde les logs et propose une correction, puis planifie la sauvegarde chaque nuit."],
+    ["Serveurs", 4, true, "Le script de sauvegarde MySQL échoue sur le serveur de préproduction : regarde les logs et propose une correction, puis planifie la sauvegarde chaque nuit.", ["tbug"]],
     ["Serveurs", 9, true, "Génère la configuration Nginx pour le nouveau serveur avec redirection HTTPS et renouvellement automatique du certificat."],
     ["Application recettes", 3, false, "Ajoute une recherche de recettes par ingrédients disponibles, avec un filtre végétarien, dans l'application mobile."],
     ["Application recettes", 12, true, "L'écran d'accueil de l'application de recettes doit proposer les recettes de saison et celles ajoutées en favoris."],
-    [INBOX, 0.5, false, "Idée : un script qui résume chaque matin les tickets ouverts la veille."],
+    [INBOX, 0.5, false, "Idée : un script qui résume chaque matin les tickets ouverts la veille.", ["tidee"]],
     [INBOX, 0.1, false, "Il faudrait un export CSV des factures par client, filtré par période, avec le montant HT et le total TTC, téléchargeable depuis la liste."],
     // Older history, written in sittings at different times of day: this is what the activity page has to show.
     ["Facturo", on(2, 9, 40), true, "Ajoute un filtre par statut (brouillon, envoyée, payée) au-dessus de la liste des factures."],
-    ["Facturo", on(2, 10, 5), true, "Le numéro de facture doit refuser les doublons, avec un message d'erreur sous le champ."],
+    ["Facturo", on(2, 10, 5), true, "Le numéro de facture doit refuser les doublons, avec un message d'erreur sous le champ.", ["tbug"]],
     ["Serveurs", on(4, 21, 15), true, "Vérifie que la sauvegarde de la nuit se recharge bien dans une base de test, et préviens-moi si la restauration échoue."],
     ["Facturo", on(6, 11, 20), true, "Envoie un rappel par e-mail quand une facture est en retard de plus de trente jours."],
-    ["Serveurs", on(9, 14, 10), true, "Documente la procédure de déploiement du nouveau serveur dans le README du dépôt d'infrastructure."],
+    ["Serveurs", on(9, 14, 10), true, "Documente la procédure de déploiement du nouveau serveur dans le README du dépôt d'infrastructure.", ["tdoc"]],
     ["Serveurs", on(9, 14, 45), true, "Mets en place la rotation des journaux applicatifs sur les serveurs, avec trente jours de rétention."],
     ["Application recettes", on(12, 8, 30), true, "Ajoute un minuteur par étape dans l'écran de préparation d'une recette."],
     ["Application recettes", on(23, 10, 0), true, "Propose un schéma de base de données pour les recettes, les ingrédients et les listes de courses."],
@@ -52,11 +60,12 @@ export async function createDemoFs() {
   for (const [project, daysAgo, body] of reusable) {
     await createPrompt(fs, root, project, body, { created: new Date(now - daysAgo * day), pinned: true, named: true });
   }
-  for (const [project, daysAgo, used, body] of seed) {
+  for (const [project, daysAgo, used, body, tagged] of seed) {
     const created = new Date(now - daysAgo * day);
     await createPrompt(fs, root, project, body, {
       created,
       usedAt: used ? new Date(created.getTime() + day / 6).toISOString() : null,
+      tags: tagged,
       named: true,
     });
   }

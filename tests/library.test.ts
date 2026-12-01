@@ -4,6 +4,7 @@ import {
   addCaptured,
   createProject,
   createPrompt,
+  deleteTag,
   discardIfEmpty,
   finalizeName,
   importPrompts,
@@ -11,17 +12,22 @@ import {
   mergeProject,
   META_FILE,
   movePrompt,
+  readTags,
   renameProject,
   restoreProject,
   restorePrompt,
   savePrompt,
   scanLibrary,
   setPinned,
+  setTags,
   setUsed,
+  TAGS_FILE,
   trashProject,
   trashPrompt,
   unmergeProject,
+  writeTags,
 } from "../src/lib/library";
+import type { Tag } from "../src/lib/tags";
 import { INBOX } from "../src/lib/types";
 
 const ROOT = "/home/me/Promptolog";
@@ -37,7 +43,7 @@ describe("library on disk", () => {
 
   it("creates the root and the Inbox on first scan", async () => {
     const lib = await scanLibrary(fs, ROOT);
-    expect(lib).toEqual({ projects: [INBOX], prompts: [] });
+    expect(lib).toEqual({ projects: [INBOX], prompts: [], tags: [] });
     expect(await fs.exists(`${ROOT}/${INBOX}`)).toBe(true);
   });
 
@@ -140,7 +146,7 @@ describe("library on disk", () => {
 
     const trashed = await trashProject(fs, ROOT, "Site web");
     expect(trashed).toEqual({ project: "Site web", trashPath: "_trash/Site web" });
-    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [] });
+    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [], tags: [] });
     expect(await fs.readTextFile(`${ROOT}/_trash/Site web/${p.fileName}`)).toBe("Un prompt");
 
     expect(await restoreProject(fs, ROOT, trashed)).toBe("Site web");
@@ -313,6 +319,75 @@ describe("library on disk", () => {
     expect((await meta("Facturo"))[pinned.fileName]).toEqual({ created: at.toISOString(), usedAt: null, pinned: true });
     await unmergeProject(fs, ROOT, merged);
     expect((await scanLibrary(fs, ROOT)).prompts.find((p) => p.project === "Facturo app")).toMatchObject({ id: pinned.id, pinned: true });
+  });
+
+  const BUG: Tag = { id: "tbug", label: "bug", color: "red" };
+  const IDEA: Tag = { id: "tidee", label: "idée", color: "yellow" };
+
+  it("keeps the tags of the library in one file of the root, which is no project", async () => {
+    expect(await readTags(fs, ROOT)).toEqual([]); // no file yet
+    await writeTags(fs, ROOT, [BUG, IDEA]);
+    expect(JSON.parse(await fs.readTextFile(`${ROOT}/${TAGS_FILE}`))).toEqual({ version: 1, tags: [BUG, IDEA] });
+    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [], tags: [BUG, IDEA] });
+    await fs.writeTextFile(`${ROOT}/${TAGS_FILE}`, "not json");
+    expect((await scanLibrary(fs, ROOT)).tags).toEqual([]);
+  });
+
+  it("keeps the tags of a prompt through the first-line rename, a restart, a move, and a delete followed by its undo", async () => {
+    let p = await createPrompt(fs, ROOT, INBOX, "", { created: at });
+    p = await savePrompt(fs, ROOT, p, "Le total TTC n'est pas recalculé");
+    p = await setTags(fs, ROOT, p, ["tbug", "tidee", "tbug"]);
+    expect(p.tags).toEqual(["tbug", "tidee"]);
+    expect(await meta(INBOX)).toEqual({ [p.fileName]: { created: at.toISOString(), usedAt: null, tags: ["tbug", "tidee"] } });
+    expect(await fs.readTextFile(`${ROOT}/${INBOX}/${p.fileName}`)).toBe("Le total TTC n'est pas recalculé"); // the file holds the prompt only
+
+    p = await finalizeName(fs, ROOT, p);
+    expect((await scanLibrary(fs, ROOT)).prompts[0]).toMatchObject({ id: p.id, tags: ["tbug", "tidee"] }); // a restart
+    p = await setUsed(fs, ROOT, p, "2026-11-12T08:00:00.000Z");
+    p = await setPinned(fs, ROOT, p, true);
+    p = await movePrompt(fs, ROOT, p, "Site web");
+    p = await restorePrompt(fs, ROOT, await trashPrompt(fs, ROOT, p));
+    expect(await meta("Site web")).toEqual({
+      [p.fileName]: { created: at.toISOString(), usedAt: "2026-11-12T08:00:00.000Z", pinned: true, tags: ["tbug", "tidee"] },
+    });
+    expect((await scanLibrary(fs, ROOT)).prompts.map((x) => [x.id, x.tags])).toEqual([[p.id, ["tbug", "tidee"]]]);
+  });
+
+  it("takes the last tag off a prompt without leaving an empty list behind", async () => {
+    let p = await createPrompt(fs, ROOT, INBOX, "Une idée", { created: at, named: true, tags: ["tidee"] });
+    expect((await meta(INBOX))[p.fileName]).toEqual({ created: at.toISOString(), usedAt: null, tags: ["tidee"] });
+    p = await setTags(fs, ROOT, p, []);
+    expect(p.tags).toEqual([]);
+    expect((await meta(INBOX))[p.fileName]).toEqual({ created: at.toISOString(), usedAt: null });
+    expect((await scanLibrary(fs, ROOT)).prompts[0].tags).toEqual([]);
+  });
+
+  it("keeps the tags of the prompts of a project merged into another, and taken apart again", async () => {
+    const tagged = await createPrompt(fs, ROOT, "Facturo app", "Corrige le total", { created: at, named: true, tags: ["tbug"] });
+    const merged = await mergeProject(fs, ROOT, "Facturo app", "Facturo");
+    expect((await meta("Facturo"))[tagged.fileName]).toEqual({ created: at.toISOString(), usedAt: null, tags: ["tbug"] });
+    await unmergeProject(fs, ROOT, merged);
+    expect((await scanLibrary(fs, ROOT)).prompts.find((p) => p.project === "Facturo app")).toMatchObject({ id: tagged.id, tags: ["tbug"] });
+  });
+
+  it("deletes a tag: it leaves the library and the prompts that had it, and no other sidecar is written", async () => {
+    await writeTags(fs, ROOT, [BUG, IDEA]);
+    const both = await createPrompt(fs, ROOT, "Facturo", "Corrige le total", { created: at, named: true, tags: ["tbug", "tidee"] });
+    const one = await createPrompt(fs, ROOT, "Facturo", "Le PDF est vide", { created: new Date(at.getTime() + 60_000), named: true, tags: ["tbug"] });
+    const other = await createPrompt(fs, ROOT, "Serveurs", "Un tableau de bord", { created: at, named: true, tags: ["tidee"] });
+    const untouched = await fs.readTextFile(`${ROOT}/Serveurs/${META_FILE}`);
+    await fs.writeTextFile(`${ROOT}/Serveurs/${META_FILE}`, untouched + "\n"); // would be written again without it
+
+    expect(await deleteTag(fs, ROOT, "tbug")).toEqual([IDEA]);
+    expect(await readTags(fs, ROOT)).toEqual([IDEA]);
+    expect(await meta("Facturo")).toEqual({
+      [both.fileName]: { created: at.toISOString(), usedAt: null, tags: ["tidee"] },
+      [one.fileName]: { created: one.created, usedAt: null },
+    });
+    expect(await fs.readTextFile(`${ROOT}/Serveurs/${META_FILE}`)).toBe(untouched + "\n");
+    const lib = await scanLibrary(fs, ROOT);
+    expect(lib.prompts.map((p) => [p.id, p.tags]).sort()).toEqual([[both.id, ["tidee"]], [one.id, []], [other.id, ["tidee"]]].sort());
+    expect(lib.prompts).toHaveLength(3); // no prompt goes with its tag
   });
 
   it("imports a wording kept as a reusable prompt: marked as such, and never as used", async () => {

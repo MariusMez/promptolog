@@ -2,14 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { improvePrompt, reviewPrompt, withQuestions } from "../lib/ollama";
 import { httpFetch, MOD } from "../lib/platform";
 import { sourceLabel } from "../lib/sources";
+import type { Tag } from "../lib/tags";
 import { dateTime, shortDate, titleOf } from "../lib/text";
 import type { Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
+import { tagColor } from "./bits";
 import { TextEditor, type TextEditorHandle } from "./TextEditor";
 
 interface Props {
   prompt: Prompt;
   projects: string[];
+  /** The tags of the library: each one can be put on the prompt, or taken off. */
+  tags: Tag[];
+  onTag: (id: string, on: boolean) => void;
+  /** Open Settings where the tags are made. */
+  onManageTags: () => void;
   autoFocus: boolean;
   similar: Prompt[];
   ollama: OllamaApi;
@@ -35,7 +42,7 @@ type Suggestion =
   | { state: "failed"; ask: Ask; reason: string };
 
 export function EditorPane(props: Props) {
-  const { prompt, projects, similar, ollama } = props;
+  const { prompt, projects, tags, similar, ollama } = props;
   const [suggestion, setSuggestion] = useState<Suggestion>({ state: "idle" });
   const request = useRef<AbortController | null>(null);
   const editor = useRef<TextEditorHandle>(null);
@@ -129,6 +136,28 @@ export function EditorPane(props: Props) {
           Copy
         </button>
       </header>
+
+      <div className="editor-tags" role="group" aria-label="Tags of this prompt">
+        <span className="field-label">Tags</span>
+        {tags.map((tag) => {
+          const on = prompt.tags.includes(tag.id);
+          return (
+            <button
+              key={tag.id}
+              className="tag tag-toggle"
+              style={tagColor(tag.color)}
+              aria-pressed={on}
+              title={on ? `Take “${tag.label}” off this prompt` : `Tag this prompt “${tag.label}”`}
+              onClick={() => props.onTag(tag.id, !on)}
+            >
+              {tag.label}
+            </button>
+          );
+        })}
+        <button className="link" onClick={props.onManageTags} title="Make, rename and delete tags, in Settings">
+          {tags.length > 0 ? "Manage…" : "Create tags…"}
+        </button>
+      </div>
 
       <div className="editor-body">
         <TextEditor key={prompt.uid} ref={editor} value={prompt.body} onChange={props.onEdit} autoFocus={props.autoFocus} />
