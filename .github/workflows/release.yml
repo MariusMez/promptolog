@@ -3,8 +3,10 @@
 # - On a version tag (v0.2.0): builds, then publishes a GitHub Release with the installers.
 #   The release stays a draft until every installer is uploaded, so that the links of
 #   promptolog.app (releases/latest/download/<file>) never point to a release with a file missing.
-# - On a pull request that touches the packaging, or run by hand: builds only, and keeps the
-#   installers as artifacts of the run.
+# - Run by hand with a tag (Actions, Release, "Run workflow"): builds that version again and
+#   puts its installers on its release, for a release whose run failed half way.
+# - On a pull request that touches the packaging, or run by hand without a tag: builds only,
+#   and keeps the installers as artifacts of the run.
 #
 # The names of the files are the same from one version to the next (see `asset` below):
 # the website links to them. Change them there too if you change them here.
@@ -20,37 +22,62 @@ on:
       - "package.json"
       - "package-lock.json"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A version tag that exists (v0.1.0), to build and publish it again. Empty: build only."
+        required: false
+        default: ""
+
+env:
+  # The version to publish: the tag that was pushed, or the one given by hand. Empty: publish nothing.
+  TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: true
 
 jobs:
   draft:
     name: Draft the release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.tag != '' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     outputs:
       release_id: ${{ steps.create.outputs.release_id }}
+      draft: ${{ steps.create.outputs.draft }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: Check that the tag is the version of the app
         run: |
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME but the app is at version $version (package.json, src-tauri/Cargo.toml, src-tauri/tauri.conf.json)."
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag is $TAG but the app is at version $version (package.json, src-tauri/Cargo.toml, src-tauri/tauri.conf.json)."
             exit 1
           fi
-      - name: Create the draft release
+      - name: Create the draft release, unless the tag has a release already
         id: create
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Promptolog $GITHUB_REF_NAME" --generate-notes
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq "map(select(.tag_name == \"$GITHUB_REF_NAME\"))[0].id")
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "Promptolog $TAG" --generate-notes
+          fi
+          # The list of releases can be a few seconds late on a release just created: ask for this one.
+          for attempt in 1 2 3 4 5; do
+            id=$(gh release view "$TAG" --json databaseId --jq .databaseId || true)
+            if [ -n "$id" ] && [ "$id" != "null" ]; then break; fi
+            sleep 5
+          done
+          if [ -z "$id" ] || [ "$id" = "null" ]; then
+            echo "::error::The release of $TAG was not found: nothing would be uploaded."
+            exit 1
+          fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
+          echo "draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build (${{ matrix.name }})
@@ -80,6 +107,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
 
       - uses: actions/setup-node@v4
         with:
@@ -108,10 +137,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
-          # Empty outside a tag: the action then builds without publishing.
+          # Empty when there is nothing to publish: the action then only builds.
           releaseId: ${{ needs.draft.outputs.release_id }}
-          tagName: ${{ needs.draft.outputs.release_id && github.ref_name || '' }}
-          releaseDraft: true
+          tagName: ${{ needs.draft.outputs.release_id && env.TAG || '' }}
+          releaseDraft: ${{ needs.draft.outputs.draft != 'false' }}
           args: ${{ matrix.args }}
           releaseAssetNamePattern: ${{ matrix.asset }}
           uploadWorkflowArtifacts: ${{ !needs.draft.outputs.release_id }}
@@ -120,12 +149,24 @@ jobs:
   publish:
     name: Publish the release
     needs: [draft, build]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: inputs.tag != '' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Publish, now that every installer is there
+      - name: Publish, if every installer is there
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          GH_REPO: ${{ github.repository }}
+        run: |
+          have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          missing=0
+          for file in Promptolog_macos_universal.dmg Promptolog_windows_x64_setup.exe \
+                      Promptolog_linux_x64.AppImage Promptolog_linux_x64.deb Promptolog_linux_x64.rpm; do
+            if ! grep -qxF "$file" <<< "$have"; then
+              echo "::error::$file is missing from the release of $TAG."
+              missing=1
+            fi
+          done
+          if [ "$missing" = 1 ]; then exit 1; fi
+          gh release edit "$TAG" --draft=false --latest

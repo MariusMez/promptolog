@@ -55,7 +55,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 1. Set the new version number in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (the three must agree), and commit.
 2. Tag that commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
 
-The workflow in `.github/workflows/release.yml` then builds the installers for macOS, Windows and Linux and publishes them as a GitHub Release once all of them are there. The files keep the same names from one version to the next, so the links above, and those of the website, always give the latest version.
+The workflow in `.github/workflows/release.yml` then builds the installers for macOS, Windows and Linux and publishes them as a GitHub Release once all of them are there. If a run fails half way, start it again for the same tag from the Actions tab: Release, "Run workflow", with the tag in the field. The files keep the same names from one version to the next, so the links above, and those of the website, always give the latest version.
 
 ## Contributing
 
