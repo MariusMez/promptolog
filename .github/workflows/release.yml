@@ -1,0 +1,131 @@
+# Builds the installers for macOS, Windows and Linux.
+#
+# - On a version tag (v0.2.0): builds, then publishes a GitHub Release with the installers.
+#   The release stays a draft until every installer is uploaded, so that the links of
+#   promptolog.app (releases/latest/download/<file>) never point to a release with a file missing.
+# - On a pull request that touches the packaging, or run by hand: builds only, and keeps the
+#   installers as artifacts of the run.
+#
+# The names of the files are the same from one version to the next (see `asset` below):
+# the website links to them. Change them there too if you change them here.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "src-tauri/**"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draft:
+    name: Draft the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag is the version of the app
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but the app is at version $version (package.json, src-tauri/Cargo.toml, src-tauri/tauri.conf.json)."
+            exit 1
+          fi
+      - name: Create the draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Promptolog $GITHUB_REF_NAME" --generate-notes
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq "map(select(.tag_name == \"$GITHUB_REF_NAME\"))[0].id")
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: draft
+    # Also runs when `draft` was skipped: a pull request or a run by hand, which publish nothing.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            # One file for Apple Silicon and Intel.
+            args: --target universal-apple-darwin --bundles dmg
+            asset: Promptolog_macos_universal[ext]
+          - name: Windows
+            os: windows-latest
+            args: --bundles nsis
+            asset: Promptolog_windows_x64[_setup][ext]
+          - name: Linux
+            # The oldest Ubuntu offered, so that the build runs on older distributions too.
+            os: ubuntu-22.04
+            args: --bundles appimage,deb,rpm
+            asset: Promptolog_linux_x64[ext]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install the Linux libraries Tauri needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - run: npm ci
+
+      - run: npm test
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          # Empty outside a tag: the action then builds without publishing.
+          releaseId: ${{ needs.draft.outputs.release_id }}
+          tagName: ${{ needs.draft.outputs.release_id && github.ref_name || '' }}
+          releaseDraft: true
+          args: ${{ matrix.args }}
+          releaseAssetNamePattern: ${{ matrix.asset }}
+          uploadWorkflowArtifacts: ${{ !needs.draft.outputs.release_id }}
+          workflowArtifactNamePattern: Promptolog-[platform]-[arch]-[bundle]
+
+  publish:
+    name: Publish the release
+    needs: [draft, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish, now that every installer is there
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

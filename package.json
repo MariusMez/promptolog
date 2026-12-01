@@ -39,5 +39,11 @@
     "vite": "^8.0.16",
     "vitest": "^5.1.0"
   },
-  "description": "Write, store and find prompts as plain text files, grouped by project."
+  "description": "Write, store and find prompts as plain text files, grouped by project.",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://promptolog.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MariusMez/promptolog.git"
+  }
 }

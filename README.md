@@ -2,16 +2,42 @@
 
 A desktop app to write, store and find prompts. Works offline. Each prompt is a plain text file, grouped in one folder per project.
 
+No account, nothing sent anywhere: your prompts stay in a folder of your computer. Free and open source, under the [GNU General Public License, version 3](LICENSE).
+
+![The Promptolog window: projects on the left, the prompts of a project, and the editor](https://promptolog.app/screens/editeur-sombre.webp)
+
+Website: [promptolog.app](https://promptolog.app)
+
+## Download
+
+| System | File |
+|---|---|
+| macOS (Apple Silicon and Intel) | [Promptolog_macos_universal.dmg](https://github.com/MariusMez/promptolog/releases/latest/download/Promptolog_macos_universal.dmg) |
+| Windows | [Promptolog_windows_x64_setup.exe](https://github.com/MariusMez/promptolog/releases/latest/download/Promptolog_windows_x64_setup.exe) |
+| Linux | [AppImage](https://github.com/MariusMez/promptolog/releases/latest/download/Promptolog_linux_x64.AppImage), [.deb](https://github.com/MariusMez/promptolog/releases/latest/download/Promptolog_linux_x64.deb), [.rpm](https://github.com/MariusMez/promptolog/releases/latest/download/Promptolog_linux_x64.rpm) |
+
+Every version, with its notes, is on the [releases page](https://github.com/MariusMez/promptolog/releases).
+
+### The warning at the first launch
+
+The installers are not signed with a paid Apple or Microsoft certificate yet, so the system asks before it opens the app the first time:
+
+- **macOS.** "Promptolog cannot be opened because Apple cannot check it": open System Settings, Privacy & Security, and click "Open Anyway" at the bottom of the page. This is asked once. From a terminal, `xattr -dr com.apple.quarantine /Applications/Promptolog.app` does the same.
+- **Windows.** "Windows protected your PC": click "More info", then "Run anyway".
+- **Linux.** Make the AppImage executable (`chmod +x Promptolog_linux_x64.AppImage`), or install the `.deb` or `.rpm` with your package manager.
+
+You can also build the app yourself from this repository: see below.
+
+## Build it
+
 Built with Tauri 2, React and TypeScript.
 
-## Run it
-
-Prerequisites: Node 20+, Rust (stable), and on macOS the Xcode command line tools.
+Prerequisites: Node 20+, Rust (stable), and on macOS the Xcode command line tools. On Linux, the [libraries Tauri needs](https://tauri.app/start/prerequisites/#linux).
 
 ```sh
 npm install
 npm run tauri dev      # run the app with hot reload
-npm run tauri build    # build Promptolog.app / the .dmg into src-tauri/target/release/bundle
+npm run tauri build    # build the installer for your system into src-tauri/target/release/bundle
 ```
 
 Other commands:
@@ -23,6 +49,17 @@ npm run build          # type-check and build the front end
 ```
 
 In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
+
+## Release a version
+
+1. Set the new version number in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (the three must agree), and commit.
+2. Tag that commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+The workflow in `.github/workflows/release.yml` then builds the installers for macOS, Windows and Linux and publishes them as a GitHub Release once all of them are there. The files keep the same names from one version to the next, so the links above, and those of the website, always give the latest version.
+
+## Contributing
+
+Issues and pull requests are welcome. The ideas for what comes next are in the [issues](https://github.com/MariusMez/promptolog/issues). Before a pull request, run `npm test` and `npm run build`; `CLAUDE.md` describes the architecture and the rules the code keeps to.
 
 ## How it works for the user
 
@@ -124,6 +161,8 @@ src-tauri/
                            folder picker, hotkey, menu bar icon, HTTP to 127.0.0.1:11434 only,
                            and reading, never writing, the history files of the other AI tools)
   tauri.conf.json          window, CSP, bundle
+.github/workflows/
+  release.yml              builds the installers and publishes a release on a version tag
 tests/             Vitest unit tests; source-files/ holds small history files in the layout of each tool
 ```
 
@@ -144,7 +183,8 @@ Things you may want to change:
 
 ## Known limits of this first version
 
-- Not yet run on macOS by its author: it was built and exercised on Linux (see the spec in the Claude project for what was tested).
+- The installers are not signed: the system warns at the first launch (see [Download](#download)), and the app does not update itself.
+- Built and exercised mostly on Linux so far.
 - No file watcher: external changes appear when the window regains focus.
 - The library folder must be inside the home folder.
 - The Ollama features were tried against one real model only (`gemma4:31b-mlx`, Ollama 0.40.16), on a few prompts in French and in English; the unit tests use a stand-in server that mimics the documented API.
@@ -159,3 +199,9 @@ Things you may want to change:
 - The `…` of a reusable prompt is plain text, to replace by hand once the prompt is pasted: there are no fields to fill in.
 - Tags: a pasted import and an import from a tool give none. Deleting a tag has no undo. The menu bar icon does not show them.
 - A history of several thousand prompts makes each re-reading of the folder longer (two calls per file, in the background) when the window regains focus. The list shows 200 rows at a time.
+
+## Licence
+
+Copyright © 2026 Marius (MariusMez).
+
+Promptolog is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but without any warranty. See [LICENSE](LICENSE) for the full text.
