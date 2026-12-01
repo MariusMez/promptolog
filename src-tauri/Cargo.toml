@@ -3,6 +3,9 @@ name = "promptolog"
 version = "0.1.0"
 description = "Write, store and manage prompts as plain text files"
 authors = ["Marius"]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/MariusMez/promptolog"
+homepage = "https://promptolog.app"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

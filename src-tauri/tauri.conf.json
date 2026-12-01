@@ -28,6 +28,14 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Productivity",
+    "shortDescription": "Write, store and find prompts as plain text files",
+    "homepage": "https://promptolog.app",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
