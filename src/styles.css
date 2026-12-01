@@ -843,6 +843,8 @@ input[type="search"],
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* The row above the text is laid out for the width of the pane, which the window and the list both set. */
+  container: editor / inline-size;
 }
 
 .editor-head {
@@ -853,14 +855,64 @@ input[type="search"],
   border-bottom: 1px solid var(--line);
 }
 
+/*
+ * The buttons keep their size. When the row is short of room, the menu of the project gives way first (its
+ * shrink factor leaves nothing for the date to give), down to the 126px of its label and a narrow menu;
+ * then the date is cut short. Under 660px the row becomes two: see the container query below.
+ */
+.editor-head .field {
+  flex: 0 100000 auto;
+  min-width: 126px;
+}
+
+.editor-head .field-label {
+  flex: none;
+}
+
 .editor-head select {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 180px;
 }
 
 .editor-date {
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: 6px;
   color: var(--faint);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A narrow pane: the project and the date on one row, the buttons on the next, and on two when one is too short. */
+@container editor (max-width: 660px) {
+  .editor-head {
+    flex-wrap: wrap;
+  }
+
+  .editor-head .spacer {
+    display: none;
+  }
+
+  /* The date stays next to the project as long as a few of its words fit there, and takes what is left of the row. */
+  .editor-date {
+    flex: 1 1 72px;
+  }
+
+  .editor-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+  }
 }
 
 /* The tags of the library, each one a button that puts it on the prompt or takes it off. */
