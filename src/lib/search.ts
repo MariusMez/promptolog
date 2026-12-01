@@ -1,4 +1,5 @@
 import { keywordsOf } from "./keywords";
+import type { Tag } from "./tags";
 import { fold, titleOf, words } from "./text";
 import type { Prompt } from "./types";
 
@@ -19,15 +20,21 @@ export function queryTerms(query: string): string[] {
 }
 
 /**
- * Prompts containing every word of the query (accents and case ignored, partial words allowed).
+ * Prompts containing every word of the query (accents and case ignored, partial words allowed),
+ * in their text, the name of their project or the labels of their tags: pass the tags of the library for those.
  * Title matches come first, then the most recent prompts.
  */
-export function searchPrompts(prompts: Prompt[], query: string): Prompt[] {
+export function searchPrompts(prompts: Prompt[], query: string, tags: Tag[] = []): Prompt[] {
   const terms = queryTerms(query);
   if (terms.length === 0) return [];
+  // Not in the cache of a prompt: a tag that is renamed changes no prompt. Few prompts have a tag.
+  const labels = new Map(tags.map((tag) => [tag.id, fold(tag.label)]));
   const hits: { prompt: Prompt; score: number }[] = [];
   for (const prompt of prompts) {
-    const text = haystack(prompt);
+    let text = haystack(prompt);
+    for (const id of prompt.tags) {
+      if (labels.has(id)) text += "\n" + labels.get(id);
+    }
     if (!terms.every((t) => text.includes(t))) continue;
     const title = fold(titleOf(prompt.body, 400));
     let score = 0;

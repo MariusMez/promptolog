@@ -42,20 +42,20 @@ export function CopyIcon() {
   );
 }
 
+/** Gives what it is set on the colour of a tag, as `--tag`: a variable of the theme, which the tag follows. */
+export const tagColor = (color: TagColor) => ({ "--tag": `var(--tag-${color})` }) as CSSProperties;
+
 /** Text with the search words highlighted. */
 export function Marked({ text, terms }: { text: string; terms: string[] }): ReactNode {
   if (terms.length === 0) return text;
   return highlight(text, terms).map((segment, i) => (segment.hit ? <mark key={i}>{segment.text}</mark> : segment.text));
 }
 
-/** Gives what it is set on the colour of a tag, as `--tag`: a variable of the theme, which the tag follows. */
-export const tagColor = (color: TagColor) => ({ "--tag": `var(--tag-${color})` }) as CSSProperties;
-
-/** A tag as it is shown on a prompt: its label on its colour, after a dot of that colour. */
-export function TagChip({ tag }: { tag: Tag }) {
+/** A tag as it is shown on a prompt: its label on its colour, after a dot of that colour. `terms` are the search words. */
+export function TagChip({ tag, terms = [] }: { tag: Tag; terms?: string[] }) {
   return (
     <span className="tag" style={tagColor(tag.color)}>
-      {tag.label}
+      <Marked text={tag.label} terms={terms} />
     </span>
   );
 }

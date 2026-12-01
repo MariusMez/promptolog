@@ -186,7 +186,7 @@ export function PromptList(props: Props) {
             <span>{status === "used" && p.usedAt ? `Used ${shortDate(p.usedAt)}` : shortDate(p.created)}</span>
             {p.source && <span>{sourceLabel(p.source)}</span>}
             {own.map((tag) => (
-              <TagChip key={tag.id} tag={tag} />
+              <TagChip key={tag.id} tag={tag} terms={terms} />
             ))}
           </div>
         </div>
@@ -311,7 +311,7 @@ export function PromptList(props: Props) {
           prompts.length ? (
             ordered.map(row)
           ) : (
-            <p className="empty">No prompt contains “{query.trim()}”. Search looks in every project and ignores accents.</p>
+            <p className="empty">No prompt contains “{query.trim()}”. Search looks in every project, in the tags too, and ignores accents.</p>
           )
         ) : ordered.length === 0 ? (
           <p className="empty">

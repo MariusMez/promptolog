@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { excerpt, findSimilar, highlight, searchPrompts } from "../src/lib/search";
+import type { Tag } from "../src/lib/tags";
 import type { Prompt } from "../src/lib/types";
 
 let n = 0;
-const prompt = (body: string, project = "Inbox", created = "2026-11-01T10:00:00.000Z"): Prompt => ({
+const prompt = (body: string, project = "Inbox", created = "2026-11-01T10:00:00.000Z", tags: string[] = []): Prompt => ({
   uid: `t${++n}`,
   id: `${project}/${n}.txt`,
   project,
   fileName: `${n}.txt`,
   body,
   created,
+  imported: false,
   updated: created,
   usedAt: null,
+  pinned: false,
+  tags,
 });
 
 describe("search", () => {
@@ -30,6 +34,23 @@ describe("search", () => {
 
   it("matches the project name too", () => {
     expect(searchPrompts(all, "facturation")).toEqual([c]);
+  });
+
+  it("matches the labels of the tags too, as they are now", () => {
+    const urgent: Tag = { id: "t1", label: "À relire", color: "red" };
+    const idea: Tag = { id: "t2", label: "idée", color: "yellow" };
+    const d = prompt("Corrige le total TTC", "Facturation", "2026-11-10T10:00:00.000Z", ["t1", "gone"]);
+    const e = prompt("Une idée de tableau de bord", "Facturation", "2026-11-11T10:00:00.000Z", ["t2"]);
+    const f = prompt("Relire le contrat", "Inbox", "2026-11-12T10:00:00.000Z");
+    const tagged = [...all, d, e, f];
+    expect(searchPrompts(tagged, "relire", [urgent, idea])).toEqual([f, d]); // the title first, then the tag
+    expect(searchPrompts(tagged, "a relire total", [urgent, idea])).toEqual([d]); // words of the tag and of the text together
+    expect(searchPrompts(tagged, "IDEE", [urgent, idea])).toEqual([e]);
+    expect(searchPrompts(tagged, "relire")).toEqual([f]); // without the tags, the text only
+    expect(searchPrompts(tagged, "gone", [urgent, idea])).toEqual([]); // an id is not a label
+    // A tag that is renamed is found under its new label at once, the prompt being the same object.
+    expect(searchPrompts(tagged, "urgent", [{ ...urgent, label: "Urgent" }, idea])).toEqual([d]);
+    expect(searchPrompts(tagged, "relire", [{ ...urgent, label: "Urgent" }, idea])).toEqual([f]);
   });
 
   it("highlights matches in the original text", () => {

@@ -89,7 +89,7 @@ export default function App() {
   const currentOrigin: Origin = origin === "all" || origin === "here" || origins.includes(origin) ? origin : "all";
 
   const visible = useMemo(() => {
-    if (searching) return searchPrompts(lib.prompts, query);
+    if (searching) return searchPrompts(lib.prompts, query, lib.tags);
     const inView = lib.prompts.filter(
       (p) =>
         (currentView.kind === "all" || p.project === currentView.name) &&
@@ -98,7 +98,7 @@ export default function App() {
     );
     return inView.sort((a, b) => b.created.localeCompare(a.created));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lib.prompts, query, searching, currentOrigin, currentView]);
+  }, [lib.prompts, lib.tags, query, searching, currentOrigin, currentView]);
 
   const selected = lib.prompts.find((p) => p.uid === api.selectedUid) ?? null;
   const deletingCount = deleting ? lib.prompts.filter((p) => p.project === deleting).length : 0;
