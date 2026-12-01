@@ -8,6 +8,16 @@ export const LIST_MAX = 900;
 /** What an arrow key adds or takes away. */
 const STEP = 16;
 
+/**
+ * On a window wider than `WIDE`, the default one, the list takes `SHARE` of what is added: the width that is
+ * kept is the one it has at `WIDE`. Both are also in styles.css, which is where the list is given its width.
+ */
+const WIDE = 1280;
+const SHARE = 1 / 3;
+
+/** What the window adds, in pixels, to the width that is kept. */
+const grown = () => Math.max(0, (window.innerWidth - WIDE) * SHARE);
+
 export const clampListWidth = (width: number) => Math.round(Math.min(LIST_MAX, Math.max(LIST_MIN, width)));
 
 interface Props {
@@ -25,8 +35,11 @@ export function ListResizer({ width, onResize }: Props) {
   const start = useRef<{ x: number; width: number } | null>(null);
 
   const pane = (separator: HTMLElement) => separator.parentElement!;
-  /** The width the list has on screen, which the window may have kept under the one asked for. */
-  const shown = (separator: HTMLElement) => pane(separator).getBoundingClientRect().width;
+  /**
+   * The width to keep for the one the list has on screen: without what a wide window adds to it.
+   * The window may also have held the list under the width asked for.
+   */
+  const shown = (separator: HTMLElement) => pane(separator).getBoundingClientRect().width - grown();
   // While the separator is dragged the width goes straight to the style: the app is not rendered at each move.
   const show = (separator: HTMLElement, to: number) => pane(separator).style.setProperty("--list-width", `${to}px`);
 

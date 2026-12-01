@@ -528,8 +528,12 @@ input[type="search"],
   position: relative;
   display: flex;
   flex-direction: column;
-  /* As wide as its separator left it (ListResizer), as long as the sidebar leaves 340px to the editor. */
-  width: clamp(280px, var(--list-width, 340px), calc(100vw - 216px - 340px));
+  /*
+   * As wide as its separator left it (ListResizer), as long as the sidebar leaves 340px to the editor.
+   * On a window wider than the default one (1280px) it takes a third of what is added: the editor does not
+   * need all of it, its text being held to a line that can be read.
+   */
+  width: clamp(280px, calc(var(--list-width, 340px) + max(0px, (100vw - 1280px) / 3)), calc(100vw - 216px - 340px));
   min-height: 0;
   background: var(--list);
   border-left: 1px solid var(--line);
