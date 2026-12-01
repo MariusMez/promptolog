@@ -76,6 +76,15 @@ export function withColor(tags: Tag[], id: string, color: TagColor): Tag[] {
   return tags.map((tag) => (tag.id === id ? { ...tag, color } : tag));
 }
 
+/** `tags` with one of them at another place: `index` is the one it has in the list that is returned. */
+export function withTagAt(tags: Tag[], id: string, index: number): Tag[] {
+  const tag = tags.find((other) => other.id === id);
+  if (!tag) return tags;
+  const rest = tags.filter((other) => other.id !== id);
+  const at = Math.max(0, Math.min(rest.length, index));
+  return [...rest.slice(0, at), tag, ...rest.slice(at)];
+}
+
 /** The colour offered for a new tag: the first one that the fewest tags have. */
 export function nextColor(tags: Tag[]): TagColor {
   const used = (color: TagColor) => tags.filter((tag) => tag.color === color).length;

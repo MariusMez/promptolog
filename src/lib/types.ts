@@ -31,7 +31,7 @@ export interface Library {
   /** Folder names, Inbox first, then alphabetical. */
   projects: string[];
   prompts: Prompt[];
-  /** The tags a prompt of any project can have, in the order they were made. */
+  /** The tags a prompt of any project can have, in the order Settings gives them: they are listed in it everywhere. */
   tags: Tag[];
 }
 

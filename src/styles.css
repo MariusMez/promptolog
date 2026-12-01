@@ -1553,6 +1553,64 @@ details[open] > summary.session::after {
   margin: 0;
 }
 
+/* The handle a tag is moved by, among the others. The form under the rows leaves the same room before its colours. */
+.tag-grip,
+.tag-grip-space {
+  flex: none;
+  width: 16px;
+}
+
+.tag-grip {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: none;
+  color: var(--faint);
+  cursor: grab;
+  touch-action: none;
+}
+
+.tag-grip:hover,
+.tag-row.is-dragging .tag-grip {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* While a tag is dragged: its row fades, and a line in the gap between two rows shows where it would go. */
+.tag-rows.is-sorting,
+.tag-rows.is-sorting .tag-grip {
+  cursor: grabbing;
+}
+
+.tag-rows .tag-row {
+  position: relative;
+}
+
+.tag-row.is-dragging {
+  opacity: 0.5;
+}
+
+.tag-row.drop-before::before,
+.tag-row.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+.tag-row.drop-before::before {
+  top: -5px;
+}
+
+.tag-row.drop-after::after {
+  bottom: -5px;
+}
+
 .tag-label {
   flex: 1;
   min-width: 120px;
