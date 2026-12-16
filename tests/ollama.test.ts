@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  challengePrompt,
   groupWithOllama,
   improvePrompt,
   listModels,
   OLLAMA_URL,
   reviewPrompt,
   tidyPattern,
+  withChallenge,
   withQuestions,
   type FetchLike,
 } from "../src/lib/ollama";
@@ -137,6 +139,80 @@ describe("Ollama client", () => {
     }
     const { fetchFn } = fakeOllama(() => "");
     await expect(reviewPrompt(fetchFn, "missing", "x")).rejects.toThrow(/not found/);
+  });
+
+  it("challenges the idea of a prompt: its premises, a position and what to do first", async () => {
+    const { fetchFn, calls } = fakeOllama(() =>
+      JSON.stringify({
+        premises: [
+          { premise: "La synchronisation actuelle gêne les utilisateurs.", push: "  Rien ne le montre.\nQui s'en est plaint ?  " },
+          { premise: "", push: "- Pourquoi des CRDT ?" },
+        ],
+        verdict: "Prématuré, sauf si des conflits sont constatés.",
+        next: "1. Relever les conflits d'une semaine.",
+      }),
+    );
+    expect(await challengePrompt(fetchFn, "llama3.2:latest", "ajoute une synchro temps réel avec CRDT")).toEqual({
+      premises: [
+        { premise: "La synchronisation actuelle gêne les utilisateurs.", push: "Rien ne le montre. Qui s'en est plaint ?" },
+        { premise: "", push: "Pourquoi des CRDT ?" },
+      ],
+      verdict: "Prématuré, sauf si des conflits sont constatés.",
+      next: "Relever les conflits d'une semaine.",
+    });
+    expect(calls[0].body).toMatchObject({ model: "llama3.2:latest", stream: false, think: false });
+    expect(calls[0].body.format.required).toEqual(["premises", "verdict", "next"]);
+    expect(calls[0].body.messages[0].content).toMatch(/language the prompt is written in/);
+    expect(calls[0].body.messages[1].content).toBe("ajoute une synchro temps réel avec CRDT"); // the prompt, as written
+  });
+
+  it("has nothing to say against a prompt that leaves nothing to challenge", async () => {
+    const nothing = { premises: [], verdict: "", next: "" };
+    const { fetchFn } = fakeOllama(() => JSON.stringify(nothing));
+    expect(await challengePrompt(fetchFn, "m", "Fix the typo in the README.")).toEqual(nothing);
+    // A position with no premise under it is not shown either.
+    const opinion = fakeOllama(() => JSON.stringify({ premises: [], verdict: "Fine.", next: "Send it." }));
+    expect(await challengePrompt(opinion.fetchFn, "m", "x")).toEqual(nothing);
+  });
+
+  it("puts each premise before what is said against it, under the prompt", () => {
+    const challenge = {
+      premises: [
+        { premise: "La synchronisation actuelle gêne les utilisateurs.", push: "Rien ne le montre. Qui s'en est plaint ?" },
+        { premise: "", push: "Pourquoi des CRDT ?" },
+      ],
+      verdict: "Prématuré.",
+      next: "Relever les conflits.",
+    };
+    expect(withChallenge("Ajoute une synchro.\n", challenge)).toBe(
+      "Ajoute une synchro.\n\n- La synchronisation actuelle gêne les utilisateurs. Rien ne le montre. Qui s'en est plaint ?\n- Pourquoi des CRDT ?",
+    );
+    expect(withChallenge("Corrige la faute.", { premises: [], verdict: "", next: "" })).toBe("Corrige la faute.");
+  });
+
+  it("keeps four premises at most, without repeats or entries that are not premises", async () => {
+    const push = (n: number) => ({ premise: `P${n}`, push: `Why ${n}?` });
+    const { fetchFn } = fakeOllama(() => JSON.stringify({ premises: [push(1), "two", null, push(1), push(2), push(3), push(4), push(5)], verdict: 3 }));
+    expect(await challengePrompt(fetchFn, "m", "x")).toEqual({ premises: [push(1), push(2), push(3), push(4)], verdict: "", next: "" });
+  });
+
+  it("fails, rather than saying there is nothing to challenge, when the answer is not a list of premises", async () => {
+    const answers = [
+      "Sorry, I cannot do that.",
+      "",
+      "null",
+      '{"premises": "None"}',
+      '{"verdict": "Fine."}',
+      // Objections were made, in a shape that cannot be shown: not "nothing to challenge".
+      '{"premises": ["The pain is assumed.", "Users is not a person."], "verdict": "Premature.", "next": "Ask one user."}',
+      '{"premises": [{"premise": "It is a typo.", "push": ""}], "verdict": "Fine.", "next": "Send it."}',
+    ];
+    for (const answer of answers) {
+      const { fetchFn } = fakeOllama(() => answer);
+      await expect(challengePrompt(fetchFn, "m", "x"), answer).rejects.toThrow(/list of premises/);
+    }
+    const { fetchFn } = fakeOllama(() => "");
+    await expect(challengePrompt(fetchFn, "missing", "x")).rejects.toThrow(/not found/);
   });
 
   it("adds the questions under the prompt as a list", () => {

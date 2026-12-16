@@ -27,7 +27,7 @@ export async function listModels(fetchFn: FetchLike, signal?: AbortSignal): Prom
 }
 
 /** What the app asks a model to do. Each can let the model think first, or not: see `Thinking`. */
-export const OLLAMA_TASKS = ["review", "improve", "group", "tidy"] as const;
+export const OLLAMA_TASKS = ["review", "challenge", "improve", "group", "tidy"] as const;
 export type OllamaTask = (typeof OLLAMA_TASKS)[number];
 
 /**
@@ -48,7 +48,7 @@ interface ChatRequest {
   signal?: AbortSignal;
 }
 
-/** What `improvePrompt`, `reviewPrompt` and `tidyPattern` accept beside the prompt. */
+/** What `improvePrompt`, `reviewPrompt`, `challengePrompt` and `tidyPattern` accept beside the prompt. */
 export interface AskOptions {
   think?: boolean;
   signal?: AbortSignal;
@@ -101,6 +101,15 @@ const shorten = (text: string, max = 500) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? flat.slice(0, max) + "…" : flat;
 };
+
+/** What a model wrote in a field, on one line and without a list marker. Not a text: nothing. */
+const oneLine = (value: unknown) =>
+  typeof value === "string"
+    ? value
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^(?:[-*•]|\d+[.)])\s+/, "")
+    : "";
 
 /* ---------- improve a prompt ---------- */
 
@@ -155,12 +164,8 @@ export async function reviewPrompt(fetchFn: FetchLike, model: string, text: stri
   if (!Array.isArray(listed)) throw new Error("The model did not answer with a list of questions.");
   const questions: string[] = [];
   for (const item of listed) {
-    if (typeof item !== "string") continue;
     // One line each, without the "- " or "1. " a model sometimes adds.
-    const question = item
-      .replace(/\s+/g, " ")
-      .trim()
-      .replace(/^(?:[-*•]|\d+[.)])\s+/, "");
+    const question = oneLine(item);
     if (question && !questions.includes(question)) questions.push(question);
   }
   return questions.slice(0, MAX_QUESTIONS);
@@ -172,6 +177,104 @@ export function withQuestions(body: string, questions: string[]): string {
   const list = questions.map((q) => `- ${q}`).join("\n");
   const text = body.trimEnd();
   return text ? `${text}\n\n${list}` : list;
+}
+
+/* ---------- challenge the idea behind a prompt ---------- */
+
+/*
+ * After the /office-hours command of gstack (https://github.com/garrytan/gstack): its premise challenge, its
+ * forcing questions and its rules against flattery. That command is a conversation, with one question at a time,
+ * a search and a design document at the end; a local model asked once can only open it. So this is the first
+ * push: the premises, a position, and the one thing to do next. The author answers in the prompt.
+ */
+const CHALLENGE_SYSTEM = `You challenge the idea behind a prompt that a developer is about to give to an AI assistant, as a demanding partner does in office hours: the problem is understood before anything is built.
+The prompt asks for something to be built, changed or decided. Do not judge how it is written. Judge whether it asks for the right thing.
+Find its premises: what it takes for granted without evidence. Look at these, and keep only the ones that apply:
+- The problem: is it the right one? Would another framing give a much simpler or more useful result?
+- Doing nothing: is the pain real and observed, or imagined? What exists already that partly solves it?
+- The person: who exactly needs this, and what do they do today instead? "Users" is not a person.
+- The scope: is this the narrowest version that is useful this week, or a platform built before one feature has proved itself?
+- The words: a term nobody could measure, such as "seamless", "better" or "modern".
+Return two to four premises, the most damaging first. For each one, "premise" states what is assumed in one short sentence, as a plain statement that does not begin with "The prompt assumes", and "push" pushes back in one or two sentences that end with the question the author has to answer.
+Then "verdict": your position on the idea in one sentence, with the evidence that would change your mind. And "next": the one concrete thing to do before sending this prompt. An action, not a strategy.
+Be direct, and take a position on every point. Never write "interesting", "you might consider" or "that could work". Challenge the strongest reading of the prompt, not a weak one. Use only what the prompt says: do not invent facts about the project or its users.
+When the prompt is a small, well-defined task that leaves nothing to challenge, such as fixing a typo or renaming a variable, return an empty list of premises, an empty verdict and an empty next.
+Write every field in the language the prompt is written in, even when it quotes words of another language: a prompt in French is challenged in French.
+Do not answer or carry out the prompt, and do not rewrite it.`;
+
+const CHALLENGE_FORMAT = {
+  type: "object",
+  properties: {
+    premises: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { premise: { type: "string" }, push: { type: "string" } },
+        required: ["premise", "push"],
+      },
+    },
+    verdict: { type: "string" },
+    next: { type: "string" },
+  },
+  required: ["premises", "verdict", "next"],
+};
+
+/** The most premises shown, whatever the model returns. */
+const MAX_PREMISES = 4;
+
+/** Something the prompt takes for granted, and what is said against it: one or two sentences that end with a question. */
+export interface Premise {
+  premise: string;
+  push: string;
+}
+
+export interface Challenge {
+  /** Empty when the prompt leaves nothing to challenge: `verdict` and `next` are empty too. */
+  premises: Premise[];
+  /** Where the model stands on the idea, in a sentence. */
+  verdict: string;
+  /** The one thing to do before the prompt is sent. */
+  next: string;
+}
+
+/**
+ * Ask a local model to challenge what a prompt asks for, not how it is written: `reviewPrompt` is for that.
+ * The answer is in the language of the prompt, and the prompt itself is never rewritten.
+ */
+export async function challengePrompt(fetchFn: FetchLike, model: string, text: string, options: AskOptions = {}): Promise<Challenge> {
+  const answer = await chat(fetchFn, { model, system: CHALLENGE_SYSTEM, user: text, format: CHALLENGE_FORMAT, temperature: 0.2, ...options });
+  const parsed = ((): { premises?: unknown; verdict?: unknown; next?: unknown } | null => {
+    try {
+      return JSON.parse(answer);
+    } catch {
+      return null; // not JSON: reported below, since an empty list would read as "nothing to challenge"
+    }
+  })();
+  const listed = parsed?.premises;
+  if (!parsed || !Array.isArray(listed)) throw new Error("The model did not answer with a list of premises.");
+  const premises: Premise[] = [];
+  for (const item of listed as ({ premise?: unknown; push?: unknown } | null)[]) {
+    const premise = oneLine(item?.premise);
+    const push = oneLine(item?.push);
+    // A premise with nothing said against it is not a challenge.
+    if (push && !premises.some((p) => p.push === push)) premises.push({ premise, push });
+  }
+  // Premises the model listed and none that can be shown: not the same as having nothing to say.
+  if (premises.length === 0 && listed.length > 0) throw new Error("The model did not answer with a list of premises.");
+  // A position on nothing would only be an opinion on the prompt.
+  if (premises.length === 0) return { premises, verdict: "", next: "" };
+  return { premises: premises.slice(0, MAX_PREMISES), verdict: oneLine(parsed.verdict), next: oneLine(parsed.next) };
+}
+
+/**
+ * `body` followed by what was said against each premise, for the author to answer. The premise comes first:
+ * "Nothing shows it. Who complained?" says nothing once the panel is closed.
+ */
+export function withChallenge(body: string, challenge: Challenge): string {
+  return withQuestions(
+    body,
+    challenge.premises.map((p) => (p.premise ? `${p.premise} ${p.push}` : p.push)),
+  );
 }
 
 /* ---------- tidy a wording found in several prompts ---------- */
