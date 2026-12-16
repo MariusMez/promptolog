@@ -43,5 +43,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM0NjYxNDNFNTI1MkY0MjAKUldRZzlGSlNQaFJtTkF6U21MWWxOSnRIY0JYWDg2Z1JmRGNEODFqbG9HU3ozNTlhY0VLa3llOUUK",
+      "endpoints": ["https://github.com/MariusMez/promptolog/releases/latest/download/latest.json"]
+    }
   }
 }

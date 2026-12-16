@@ -4,6 +4,8 @@
 //   dialog           "choose folder" panel
 //   clipboard        copy a prompt
 //   global-shortcut  quick capture from any app
+//   updater          look for a new version in the releases on GitHub, fetch and install it
+//   process          start the app again once it is replaced
 // and does the one thing the front end has no event for: on macOS, showing the
 // window again when the Dock icon is clicked. Closing the window only hides it
 // (see hideWhenClosed in ../src/lib/platform.ts); the app stays in the menu bar.
@@ -15,6 +17,12 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("error while building Promptolog")
         .run(|_app, _event| {

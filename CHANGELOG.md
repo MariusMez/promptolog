@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Challenge this", a third Ollama action in the footer of the editor, after the `/office-hours` command of [gstack](https://github.com/garrytan/gstack). It is about the idea of a prompt, not its wording: two to four things the prompt takes for granted, each with what can be said against it and the question you have to answer, then where the model stands and the one thing to do before you send the prompt. ([#12](https://github.com/MariusMez/promptolog/issues/12))
 - "Add to my prompt", for a challenge: each premise and its objection go under your text, for you to answer. `⌘Z` removes them.
 - A box in Settings, Ollama, to let the model think first for "Challenge this".
+- Updates from the app: once a day it asks github.com for its latest release, "Update to …" appears in the sidebar when there is one, and "Install and restart", in Settings, fetches it, checks its signature and puts it in the place of the version in use. A box in Settings turns the daily check off. An app installed from a .deb or .rpm package is told where to download the new one.
+- The version of the app in Settings, General, with "Check for updates", and "Check for Updates…" in the application menu on macOS, under "About Promptolog".
 
 ### Changed
 

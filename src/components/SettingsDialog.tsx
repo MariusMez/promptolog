@@ -6,10 +6,12 @@ import type { Tag } from "../lib/tags";
 import type { Prompt } from "../lib/types";
 import type { OllamaApi } from "../useOllama";
 import type { SourcesApi } from "../useSources";
+import type { UpdatesApi } from "../useUpdates";
 import { Modal } from "./Modal";
 import { SourcesSettings } from "./SourcesSettings";
 import { panelOf, Tabs } from "./Tabs";
 import { TagsSettings } from "./TagsSettings";
+import { UpdateSettings } from "./UpdateSettings";
 
 /** A pause this long is a day or more: beyond it the setting means nothing. */
 const LONGEST_GAP = 24 * 60;
@@ -36,6 +38,7 @@ interface Props {
   onTheme: (theme: Theme) => void;
   ollama: OllamaApi;
   sources: SourcesApi;
+  updates: UpdatesApi;
   /** The library: Settings says how many prompts came from each tool or have each tag, and offers its projects for their folders. */
   projects: string[];
   prompts: Prompt[];
@@ -65,7 +68,7 @@ const THINKING_CHOICES: [OllamaTask, string][] = [
 ];
 
 /** The settings of the app, in tabs. Each one applies and is saved as soon as it is changed. */
-export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onSessionGap, theme, onTheme, ollama, sources, projects, prompts, tags, onChangeTags, onRemoveTag, onImportFrom, onClose }: Props) {
+export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onSessionGap, theme, onTheme, ollama, sources, updates, projects, prompts, tags, onChangeTags, onRemoveTag, onImportFrom, onClose }: Props) {
   // What is typed in the field, which is not a usable number at every keystroke.
   const [gap, setGap] = useState(String(sessionGap));
 
@@ -143,6 +146,8 @@ export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onS
                 own: yellow on black, cut corners, and glitches, which stop when this computer is set to reduce motion.
               </p>
             </section>
+
+            <UpdateSettings updates={updates} />
           </>
         )}
 

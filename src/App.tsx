@@ -24,13 +24,14 @@ import {
   inTauri,
   MOD,
   onQuickCapture,
-  onSettingsMenu,
+  onAppMenu,
   QUICK_CAPTURE_SHORTCUT,
   saveListWidth,
   saveScratch,
   saveSessionGap,
   saveTheme,
 } from "./lib/platform";
+import { pendingVersion } from "./lib/updates";
 import { findSimilar, queryTerms, searchPrompts } from "./lib/search";
 import { readerOf } from "./lib/sources";
 import type { SourceId } from "./lib/sources/types";
@@ -38,12 +39,14 @@ import { INBOX, type Origin, type View } from "./lib/types";
 import { useLibrary } from "./useLibrary";
 import { useOllama } from "./useOllama";
 import { useSources } from "./useSources";
+import { useUpdates } from "./useUpdates";
 import { useTray } from "./useTray";
 
 export default function App() {
   const api = useLibrary();
   const ollama = useOllama();
   const sources = useSources(api.importCaptured);
+  const updates = useUpdates(api.flush);
   const { lib } = api;
   const [view, setView] = useState<View>({ kind: "all" });
   // Which prompts the list keeps, by where they were typed: all of them, those written here, or those of one tool.
@@ -134,8 +137,8 @@ export default function App() {
   };
 
   // Keep the latest callbacks reachable from listeners that are registered once.
-  const latest = useRef({ newPrompt, api, sources });
-  latest.current = { newPrompt, api, sources };
+  const latest = useRef({ newPrompt, api, sources, updates });
+  latest.current = { newPrompt, api, sources, updates };
 
   // One window at a time, and none over the "loading" and "cannot use this folder" pages.
   const openSettings = useCallback(() => {
@@ -187,8 +190,24 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [openSettings]);
 
-  // "Settings…" in the application menu (macOS).
-  useEffect(() => onSettingsMenu(openSettings), [openSettings]);
+  /** Settings, on the tab that says the version and holds the updates. */
+  const openUpdates = useCallback(() => {
+    setSettingsTab("general");
+    openSettings();
+  }, [openSettings]);
+
+  // "Settings…" and "Check for Updates…" in the application menu (macOS).
+  useEffect(
+    () =>
+      onAppMenu({
+        onSettings: openSettings,
+        onCheckForUpdates: () => {
+          openUpdates();
+          void latest.current.updates.check();
+        },
+      }),
+    [openSettings, openUpdates],
+  );
 
   useTray(lib.prompts, api.phase === "ready", {
     onNewPrompt: () => void bringToFront().then(openCapture),
@@ -290,6 +309,8 @@ export default function App() {
           setImportOpen(true);
         }}
         onSettings={openSettings}
+        update={pendingVersion(updates.state)}
+        onUpdate={openUpdates}
       />
 
       <PromptList
@@ -469,6 +490,7 @@ export default function App() {
           }}
           ollama={ollama}
           sources={sources}
+          updates={updates}
           projects={lib.projects}
           prompts={lib.prompts}
           tags={lib.tags}

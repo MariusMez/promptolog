@@ -3,7 +3,7 @@
  * In the Tauri app these call the native plugins; in a plain browser
  * (`npm run dev`) they fall back to web APIs and an in-memory demo library.
  */
-import { defaultWindowIcon, setTheme as setAppTheme } from "@tauri-apps/api/app";
+import { defaultWindowIcon, getVersion, setTheme as setAppTheme } from "@tauri-apps/api/app";
 import { isTauri } from "@tauri-apps/api/core";
 import { Image } from "@tauri-apps/api/image";
 import { Menu, Submenu } from "@tauri-apps/api/menu";
@@ -14,6 +14,8 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isRegistered, register, unregister } from "@tauri-apps/plugin-global-shortcut";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check } from "@tauri-apps/plugin-updater";
 import { SESSION_GAP_MINUTES } from "./activity";
 import type { FsAdapter } from "./fs/types";
 import { joinPath } from "./fs/types";
@@ -35,6 +37,8 @@ const SOURCES_KEY = "promptolog.sources";
 const LIST_WIDTH_KEY = "promptolog.listWidth";
 const THEME_KEY = "promptolog.theme";
 const UNFOLDED_KEY = "promptolog.unfolded";
+const AUTO_UPDATE_KEY = "promptolog.updates.auto";
+const UPDATE_CHECK_KEY = "promptolog.updates.checkedAt";
 
 const remember = (key: string, value: string) => {
   try {
@@ -207,33 +211,125 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** "⌘" on macOS, "Ctrl" elsewhere – for shortcut hints. */
 export const MOD = isMac ? "⌘" : "Ctrl+";
 
-let settingsHandler: (() => void) | null = null;
-let settingsItem: Promise<void> | null = null;
+/** What the items this app adds to the application menu do. */
+export interface AppMenuHandlers {
+  onSettings: () => void;
+  onCheckForUpdates: () => void;
+}
 
-/** Put "Settings…" (⌘,) in the application menu, under "About", where every Mac application has it. */
-async function addSettingsItem(): Promise<void> {
+let menuHandlers: AppMenuHandlers | null = null;
+let menuItems: Promise<void> | null = null;
+
+/**
+ * Put "Check for Updates…" and "Settings…" (⌘,) in the application menu, under "About Promptolog", where
+ * every Mac application has them. "About Promptolog" is in the default menu, and says the version.
+ */
+async function addMenuItems(): Promise<void> {
   const menu = await Menu.default();
   const [appMenu] = await menu.items(); // the first one is the menu named after the application
   if (!(appMenu instanceof Submenu)) return;
   // It starts with "About Promptolog" and a separator.
+  await appMenu.insert({ id: "check-for-updates", text: "Check for Updates…", action: () => menuHandlers?.onCheckForUpdates() }, 1);
   await appMenu.insert(
-    [{ id: "settings", text: "Settings…", accelerator: "CmdOrCtrl+,", action: () => settingsHandler?.() }, { item: "Separator" }],
-    2,
+    [{ id: "settings", text: "Settings…", accelerator: "CmdOrCtrl+,", action: () => menuHandlers?.onSettings() }, { item: "Separator" }],
+    3,
   );
   await menu.setAsAppMenu();
 }
 
 /**
- * Run `handler` when "Settings…" is chosen in the application menu. Returns a function that stops it.
- * macOS only: elsewhere a menu would add a bar to the window, and the sidebar already has the entry.
+ * Run these handlers when "Settings…" or "Check for Updates…" is chosen in the application menu. Returns
+ * a function that stops it. macOS only: elsewhere a menu would add a bar to the window, and Settings,
+ * which the sidebar opens, has both.
  */
-export function onSettingsMenu(handler: () => void): () => void {
+export function onAppMenu(handlers: AppMenuHandlers): () => void {
   if (!inTauri || !isMac) return () => {};
-  settingsHandler = handler;
-  settingsItem ??= addSettingsItem().catch((error) => console.warn("No Settings item in the application menu:", error));
+  menuHandlers = handlers;
+  menuItems ??= addMenuItems().catch((error) => console.warn("No items of the app in the application menu:", error));
   return () => {
-    if (settingsHandler === handler) settingsHandler = null;
+    if (menuHandlers === handlers) menuHandlers = null;
   };
+}
+
+/* ---------- version and updates ---------- */
+
+/** The version of the app, as `tauri.conf.json` gives it. The browser preview has none. */
+export const getAppVersion = async (): Promise<string | null> => (inTauri ? getVersion() : null);
+
+/** Whether the app looks for a new version by itself, once a day. It does unless told not to. */
+export const getAutoUpdate = () => recall(AUTO_UPDATE_KEY) !== "off";
+export const saveAutoUpdate = (on: boolean) => remember(AUTO_UPDATE_KEY, on ? "on" : "off");
+
+/** When the app last looked for a new version, in milliseconds, or null when it never did. */
+export function getUpdateCheck(): number | null {
+  const at = Number(recall(UPDATE_CHECK_KEY) ?? NaN);
+  return Number.isFinite(at) ? at : null;
+}
+export const saveUpdateCheck = (at: number) => remember(UPDATE_CHECK_KEY, String(at));
+
+/** A version newer than the one in use, which the app can fetch and put in its own place. */
+export interface AvailableUpdate {
+  version: string;
+  /** The notes of the release, as it wrote them. */
+  notes: string;
+  /** Fetch the file. `onProgress` gets the bytes received so far, and the size of the file when the server gives it. */
+  download: (onProgress: (received: number, total: number | null) => void) => Promise<void>;
+  /** Replace the app with what was fetched. On Windows the app ends here, and the installer starts it again. */
+  install: () => Promise<void>;
+  /** Let go of it without installing it. */
+  drop: () => void;
+}
+
+/** In the browser preview, `?update=1.2.3` in the address stands for a release: the file "arrives", and cannot be installed. */
+function demoUpdate(): AvailableUpdate | null {
+  const version = new URLSearchParams(location.search).get("update");
+  if (!version) return null;
+  return {
+    version,
+    notes: "## What's Changed\n* ✨ An invented change, to see this notice by @someone in https://example.com/pull/1\n* 🐛 And an invented fix",
+    download: async (onProgress) => {
+      const total = 4_000_000;
+      for (let received = 0; received <= total; received += total / 20) {
+        onProgress(received, total);
+        await new Promise((done) => setTimeout(done, 120));
+      }
+    },
+    install: async () => {
+      throw new Error("The browser preview cannot be replaced.");
+    },
+    drop: () => {},
+  };
+}
+
+/**
+ * Ask the releases of the app on GitHub for a version newer than this one (the address and the key that
+ * signs the files are in `tauri.conf.json`). Resolves to null when this one is the latest, and rejects
+ * when the answer could not be had.
+ */
+export async function findUpdate(): Promise<AvailableUpdate | null> {
+  if (!inTauri) return demoUpdate();
+  const update = await check({ timeout: 20_000 });
+  if (!update) return null;
+  return {
+    version: update.version,
+    notes: update.body ?? "",
+    download: async (onProgress) => {
+      let received = 0;
+      let total: number | null = null;
+      await update.download((event) => {
+        if (event.event === "Started") total = event.data.contentLength ?? null;
+        else if (event.event === "Progress") received += event.data.chunkLength;
+        onProgress(received, total);
+      });
+    },
+    install: () => update.install(),
+    drop: () => void update.close().catch(() => {}),
+  };
+}
+
+/** Start the app again, as the version just installed. Save what is pending before calling this. */
+export async function restartApp(): Promise<void> {
+  if (inTauri) await relaunch();
 }
 
 /** Quit: the app ends when its window is destroyed (closing it only hides it). Save what is pending before calling this. */

@@ -15,6 +15,9 @@ interface Props {
   onActivity: () => void;
   onImport: () => void;
   onSettings: () => void;
+  /** A newer version of the app that waits to be installed, and what opens it in Settings. */
+  update: string | null;
+  onUpdate: () => void;
 }
 
 /** What "All prompts" is called among the unfolded entries: no project can have an empty name. */
@@ -151,6 +154,11 @@ export function Sidebar(props: Props) {
         <button className="nav-item quiet" onClick={onImport}>
           Import prompts
         </button>
+        {props.update && (
+          <button className="nav-item update-ready" title="See what changed and install it, in Settings" onClick={props.onUpdate}>
+            Update to {props.update}
+          </button>
+        )}
         <button className="nav-item quiet" title={`Settings (${MOD},)`} onClick={props.onSettings}>
           Settings
         </button>

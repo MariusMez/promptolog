@@ -10,6 +10,14 @@
 #
 # The names of the files are the same from one version to the next (see `asset` below):
 # the website links to them. Change them there too if you change them here.
+#
+# The app updates itself from these releases (see findUpdate in src/lib/platform.ts). Beside each
+# installer, a release holds what a running app fetches to replace itself (the .app.tar.gz on macOS;
+# the installer itself on Windows, the AppImage on Linux), a signature for each (.sig), and latest.json,
+# which names the version and those files: it is what the app reads. The signatures are made with the
+# key in the secret TAURI_SIGNING_PRIVATE_KEY, whose public half is in src-tauri/tauri.conf.json: an app
+# only installs a file signed with it. Without the secret (a pull request from a fork), the build makes
+# the installers alone.
 name: Release
 
 on:
@@ -93,7 +101,8 @@ jobs:
           - name: macOS
             os: macos-latest
             # One file for Apple Silicon and Intel.
-            args: --target universal-apple-darwin --bundles dmg
+            # app: what the updater fetches, as a .app.tar.gz. dmg: what a person downloads.
+            args: --target universal-apple-darwin --bundles app,dmg
             asset: Promptolog_macos_universal[ext]
           - name: Windows
             os: windows-latest
@@ -133,15 +142,32 @@ jobs:
 
       - run: npm test
 
+      - name: Sign the files of the updater, if the key is there
+        id: updater
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "args=--config src-tauri/tauri.release.conf.json" >> "$GITHUB_OUTPUT"
+          elif [ -n "$TAG" ]; then
+            echo "::error::The secret TAURI_SIGNING_PRIVATE_KEY is missing: the apps already installed could not update to $TAG."
+            exit 1
+          fi
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           # Empty when there is nothing to publish: the action then only builds.
           releaseId: ${{ needs.draft.outputs.release_id }}
           tagName: ${{ needs.draft.outputs.release_id && env.TAG || '' }}
           releaseDraft: ${{ needs.draft.outputs.draft != 'false' }}
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.updater.outputs.args }}
+          # latest.json is written once, by `publish`: three jobs that each add their part to one file can lose one.
+          uploadUpdaterJson: false
           releaseAssetNamePattern: ${{ matrix.asset }}
           uploadWorkflowArtifacts: ${{ !needs.draft.outputs.release_id }}
           workflowArtifactNamePattern: Promptolog-[platform]-[arch]-[bundle]
@@ -169,4 +195,29 @@ jobs:
             fi
           done
           if [ "$missing" = 1 ]; then exit 1; fi
+
+          # What an installed app fetches on each system, and its signature.
+          sigs=$(mktemp -d)
+          gh release download "$TAG" --dir "$sigs" --pattern '*.sig'
+          entry() { # entry <system> <file>
+            if ! grep -qxF "$2" <<< "$have" || [ ! -s "$sigs/$2.sig" ]; then
+              echo "::error::$2 or its signature is missing from the release of $TAG: the apps on $1 could not update."
+              exit 1
+            fi
+            jq -n --arg system "$1" --arg url "https://github.com/$GH_REPO/releases/download/$TAG/$2" --rawfile signature "$sigs/$2.sig" \
+              '{($system): {signature: $signature, url: $url}}'
+          }
+          mac=Promptolog_macos_universal.app.tar.gz
+          {
+            entry darwin-aarch64 "$mac"
+            entry darwin-x86_64 "$mac"
+            entry windows-x86_64 Promptolog_windows_x64_setup.exe
+            entry linux-x86_64 Promptolog_linux_x64.AppImage
+          } > "$sigs/platforms"
+          gh release view "$TAG" --json body --jq .body > "$sigs/notes"
+          jq -s --arg version "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --rawfile notes "$sigs/notes" \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: add}' "$sigs/platforms" > latest.json
+          jq . latest.json
+          gh release upload "$TAG" latest.json --clobber
+
           gh release edit "$TAG" --draft=false --latest
