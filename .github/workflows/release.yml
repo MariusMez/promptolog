@@ -207,12 +207,20 @@ jobs:
             jq -n --arg system "$1" --arg url "https://github.com/$GH_REPO/releases/download/$TAG/$2" --rawfile signature "$sigs/$2.sig" \
               '{($system): {signature: $signature, url: $url}}'
           }
+          # An app looks for its system and the kind of file it was installed from (linux-x86_64-deb), then for
+          # its system alone (linux-x86_64): tauri-action writes both, and so does this.
           mac=Promptolog_macos_universal.app.tar.gz
           {
-            entry darwin-aarch64 "$mac"
-            entry darwin-x86_64 "$mac"
+            for arch in aarch64 x86_64; do
+              entry "darwin-$arch" "$mac"
+              entry "darwin-$arch-app" "$mac"
+            done
             entry windows-x86_64 Promptolog_windows_x64_setup.exe
+            entry windows-x86_64-nsis Promptolog_windows_x64_setup.exe
             entry linux-x86_64 Promptolog_linux_x64.AppImage
+            entry linux-x86_64-appimage Promptolog_linux_x64.AppImage
+            entry linux-x86_64-deb Promptolog_linux_x64.deb
+            entry linux-x86_64-rpm Promptolog_linux_x64.rpm
           } > "$sigs/platforms"
           gh release view "$TAG" --json body --jq .body > "$sigs/notes"
           jq -s --arg version "${TAG#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --rawfile notes "$sigs/notes" \

@@ -205,7 +205,7 @@ Things you may want to change:
 - The `…` of a reusable prompt is plain text, to replace by hand once the prompt is pasted: there are no fields to fill in.
 - Tags: a pasted import and an import from a tool give none. Deleting a tag has no undo. The menu bar icon does not show them.
 - A history of several thousand prompts makes each re-reading of the folder longer (two calls per file, in the background) when the window regains focus. The list shows 200 rows at a time.
-- Updates: the first version that updates itself is 0.2.0; from 0.1.0, download it by hand. The app replaces itself when it was installed from the .dmg, the Windows installer or the AppImage, not from a .deb or .rpm package, for which Settings gives the address of the releases. Fetching and installing a real release was not tried before 0.2.0 was published: the notice, the progress and a failure were tried in the browser preview with an invented release (`npm run dev`, then `?update=0.9.0` in the address), and the signed files with a build of this machine.
+- Updates: the first version that updates itself is 0.2.0; from 0.1.0, download it by hand. The app replaces itself when it was installed from the .dmg, the Windows installer or the AppImage. The release also holds a signed .deb and .rpm for the apps installed from those, which was not tried: when an installation fails, Settings gives the address of the releases. Fetching and installing a real release was not tried before 0.2.0 was published: the notice, the progress and a failure were tried in the browser preview with an invented release (`npm run dev`, then `?update=0.9.0` in the address), and the signed files with a build of this machine.
 
 ## Licence
 

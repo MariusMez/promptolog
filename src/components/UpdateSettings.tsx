@@ -50,8 +50,8 @@ export function UpdateSettings({ updates }: { updates: UpdatesApi }) {
       </label>
       <p className="setting-note">
         Looking for a new version asks github.com for the latest release of Promptolog, and sends nothing about you or
-        your prompts. Nothing is installed until you ask. An app installed from a .deb or .rpm package cannot replace
-        itself: download the new package instead.
+        your prompts. Nothing is installed until you ask. If the app cannot replace itself, as can happen when it was
+        installed from a .deb or .rpm package, it says where to download the new version.
       </p>
     </section>
   );
