@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { challengePrompt, improvePrompt, reviewPrompt, withQuestions, type Challenge } from "../lib/ollama";
+import { challengePrompt, improvePrompt, reviewPrompt, withChallenge, withQuestions, type Challenge } from "../lib/ollama";
 import { httpFetch, MOD } from "../lib/platform";
 import { sourceLabel } from "../lib/sources";
 import type { Tag } from "../lib/tags";
@@ -217,15 +217,8 @@ export function EditorPane(props: Props) {
             {suggestion.state === "challenge" && suggestion.challenge.premises.length > 0 && (
               <button
                 className="btn primary"
-                onClick={() =>
-                  accept(
-                    withQuestions(
-                      prompt.body,
-                      suggestion.challenge.premises.map((p) => p.push),
-                    ),
-                  )
-                }
-                title={`Adds what is said against each premise under your text, for you to answer. ${MOD}Z removes it.`}
+                onClick={() => accept(withChallenge(prompt.body, suggestion.challenge))}
+                title={`Adds each premise and what is said against it under your text, for you to answer. ${MOD}Z removes them.`}
               >
                 Add to my prompt
               </button>

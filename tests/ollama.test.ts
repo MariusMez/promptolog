@@ -7,6 +7,7 @@ import {
   OLLAMA_URL,
   reviewPrompt,
   tidyPattern,
+  withChallenge,
   withQuestions,
   type FetchLike,
 } from "../src/lib/ollama";
@@ -170,8 +171,23 @@ describe("Ollama client", () => {
     const { fetchFn } = fakeOllama(() => JSON.stringify(nothing));
     expect(await challengePrompt(fetchFn, "m", "Fix the typo in the README.")).toEqual(nothing);
     // A position with no premise under it is not shown either.
-    const opinion = fakeOllama(() => JSON.stringify({ premises: [{ premise: "It is a typo.", push: "" }], verdict: "Fine.", next: "Send it." }));
+    const opinion = fakeOllama(() => JSON.stringify({ premises: [], verdict: "Fine.", next: "Send it." }));
     expect(await challengePrompt(opinion.fetchFn, "m", "x")).toEqual(nothing);
+  });
+
+  it("puts each premise before what is said against it, under the prompt", () => {
+    const challenge = {
+      premises: [
+        { premise: "La synchronisation actuelle gêne les utilisateurs.", push: "Rien ne le montre. Qui s'en est plaint ?" },
+        { premise: "", push: "Pourquoi des CRDT ?" },
+      ],
+      verdict: "Prématuré.",
+      next: "Relever les conflits.",
+    };
+    expect(withChallenge("Ajoute une synchro.\n", challenge)).toBe(
+      "Ajoute une synchro.\n\n- La synchronisation actuelle gêne les utilisateurs. Rien ne le montre. Qui s'en est plaint ?\n- Pourquoi des CRDT ?",
+    );
+    expect(withChallenge("Corrige la faute.", { premises: [], verdict: "", next: "" })).toBe("Corrige la faute.");
   });
 
   it("keeps four premises at most, without repeats or entries that are not premises", async () => {
@@ -181,7 +197,17 @@ describe("Ollama client", () => {
   });
 
   it("fails, rather than saying there is nothing to challenge, when the answer is not a list of premises", async () => {
-    for (const answer of ["Sorry, I cannot do that.", "", "null", '{"premises": "None"}', '{"verdict": "Fine."}']) {
+    const answers = [
+      "Sorry, I cannot do that.",
+      "",
+      "null",
+      '{"premises": "None"}',
+      '{"verdict": "Fine."}',
+      // Objections were made, in a shape that cannot be shown: not "nothing to challenge".
+      '{"premises": ["The pain is assumed.", "Users is not a person."], "verdict": "Premature.", "next": "Ask one user."}',
+      '{"premises": [{"premise": "It is a typo.", "push": ""}], "verdict": "Fine.", "next": "Send it."}',
+    ];
+    for (const answer of answers) {
       const { fetchFn } = fakeOllama(() => answer);
       await expect(challengePrompt(fetchFn, "m", "x"), answer).rejects.toThrow(/list of premises/);
     }

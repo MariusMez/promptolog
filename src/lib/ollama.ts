@@ -259,9 +259,22 @@ export async function challengePrompt(fetchFn: FetchLike, model: string, text: s
     // A premise with nothing said against it is not a challenge.
     if (push && !premises.some((p) => p.push === push)) premises.push({ premise, push });
   }
+  // Premises the model listed and none that can be shown: not the same as having nothing to say.
+  if (premises.length === 0 && listed.length > 0) throw new Error("The model did not answer with a list of premises.");
   // A position on nothing would only be an opinion on the prompt.
   if (premises.length === 0) return { premises, verdict: "", next: "" };
   return { premises: premises.slice(0, MAX_PREMISES), verdict: oneLine(parsed.verdict), next: oneLine(parsed.next) };
+}
+
+/**
+ * `body` followed by what was said against each premise, for the author to answer. The premise comes first:
+ * "Nothing shows it. Who complained?" says nothing once the panel is closed.
+ */
+export function withChallenge(body: string, challenge: Challenge): string {
+  return withQuestions(
+    body,
+    challenge.premises.map((p) => (p.premise ? `${p.premise} ${p.push}` : p.push)),
+  );
 }
 
 /* ---------- tidy a wording found in several prompts ---------- */

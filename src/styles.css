@@ -1046,7 +1046,10 @@ input[type="search"],
   text-overflow: ellipsis;
 }
 
-/* The three links of Ollama and the count ask for about 500px: under that, the links go to a row of their own. */
+/*
+ * The count and the three links of Ollama ask for about 500px, and 720px with "Looks like one you already wrote",
+ * whose label does not shrink: it would go over the links. Under that, the links go to a row of their own.
+ */
 @container editor (max-width: 520px) {
   .editor-foot {
     flex-wrap: wrap;
@@ -1055,6 +1058,25 @@ input[type="search"],
   }
 
   .editor-foot .spacer {
+    flex-basis: 100%;
+  }
+}
+
+@container editor (max-width: 720px) {
+  .editor-foot:has(.similar) {
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    padding-block: 6px;
+  }
+
+  .editor-foot:has(.similar) .spacer {
+    flex-basis: 100%;
+  }
+}
+
+/* No room left for the count and that label side by side. */
+@container editor (max-width: 400px) {
+  .editor-foot .similar {
     flex-basis: 100%;
   }
 }
