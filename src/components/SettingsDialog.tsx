@@ -58,6 +58,7 @@ const THEMES: [Theme, string][] = [
 /** What the model can be allowed to think about first, under the names these actions have in the app. */
 const THINKING_CHOICES: [OllamaTask, string][] = [
   ["review", "What is missing?"],
+  ["challenge", "Challenge this"],
   ["improve", "Improve with Ollama"],
   ["group", "Group with Ollama, when importing"],
   ["tidy", "Tidy with Ollama, when importing"],
@@ -171,7 +172,7 @@ export function SettingsDialog({ tab, onTab, root, onChangeRoot, sessionGap, onS
               </div>
               <p className="setting-note">
                 Optional. With an Ollama server running on this computer, a model can say what is missing from a prompt,
-                suggest a rewrite of it, group the prompts of an import, and tidy a wording that the import found in
+                challenge its idea, suggest a rewrite of it, group the prompts of an import, and tidy a wording that the import found in
                 several of them. Nothing leaves the machine.
               </p>
             </section>

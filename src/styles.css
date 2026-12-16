@@ -198,7 +198,8 @@ input,
 textarea,
 .text-editor,
 .suggestion-text,
-.suggestion-questions {
+.suggestion-questions,
+.suggestion-challenge {
   user-select: text;
   -webkit-user-select: text;
 }
@@ -1045,6 +1046,19 @@ input[type="search"],
   text-overflow: ellipsis;
 }
 
+/* The three links of Ollama and the count ask for about 500px: under that, the links go to a row of their own. */
+@container editor (max-width: 520px) {
+  .editor-foot {
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    padding-block: 6px;
+  }
+
+  .editor-foot .spacer {
+    flex-basis: 100%;
+  }
+}
+
 .suggestion {
   flex: none;
   display: flex;
@@ -1088,6 +1102,40 @@ input[type="search"],
 
 .suggestion-questions li + li {
   margin-top: 4px;
+}
+
+.suggestion-challenge {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 34px 16px;
+  overflow-y: auto;
+  font-size: 14.5px;
+  line-height: 1.6;
+  max-width: calc(88ch + 68px);
+  cursor: text;
+}
+
+.suggestion-challenge p {
+  margin: 0;
+}
+
+.suggestion-challenge ol {
+  margin: 8px 0;
+  padding-left: 18px;
+  list-style: decimal;
+}
+
+.suggestion-challenge li + li {
+  margin-top: 8px;
+}
+
+.challenge-verdict {
+  font-weight: 600;
+}
+
+.challenge-premise {
+  display: block;
+  color: var(--muted);
 }
 
 .suggestion-problem {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { improvePrompt, reviewPrompt, withQuestions } from "../lib/ollama";
+import { challengePrompt, improvePrompt, reviewPrompt, withQuestions, type Challenge } from "../lib/ollama";
 import { httpFetch, MOD } from "../lib/platform";
 import { sourceLabel } from "../lib/sources";
 import type { Tag } from "../lib/tags";
@@ -31,14 +31,18 @@ interface Props {
   onCopyText: (text: string) => void;
 }
 
-/** What Ollama is asked for: a rewrite of the prompt, or the questions it leaves open. */
-type Ask = "rewrite" | "questions";
+/** What Ollama is asked for: a rewrite of the prompt, the questions it leaves open, or what can be said against its idea. */
+type Ask = "rewrite" | "questions" | "challenge";
+
+/** What the panel says Ollama could not do, for each. */
+const ASKED: Record<Ask, string> = { rewrite: "rewrite", questions: "review", challenge: "challenge" };
 
 type Suggestion =
   | { state: "idle" }
   | { state: "working" }
   | { state: "ready"; text: string }
   | { state: "questions"; questions: string[] }
+  | { state: "challenge"; challenge: Challenge }
   | { state: "failed"; ask: Ask; reason: string };
 
 export function EditorPane(props: Props) {
@@ -58,6 +62,8 @@ export function EditorPane(props: Props) {
       let answer: Suggestion;
       if (ask === "questions") {
         answer = { state: "questions", questions: await reviewPrompt(httpFetch, ollama.model, prompt.body, { think: ollama.thinking.review, signal: controller.signal }) };
+      } else if (ask === "challenge") {
+        answer = { state: "challenge", challenge: await challengePrompt(httpFetch, ollama.model, prompt.body, { think: ollama.thinking.challenge, signal: controller.signal }) };
       } else {
         const text = await improvePrompt(httpFetch, ollama.model, prompt.body, { think: ollama.thinking.improve, signal: controller.signal });
         answer = text ? { state: "ready", text } : { state: "failed", ask, reason: "The model returned nothing." };
@@ -178,7 +184,11 @@ export function EditorPane(props: Props) {
                     ? suggestion.questions.length > 0
                       ? `Questions from ${ollama.model}`
                       : "Nothing obvious is missing."
-                    : "No suggestion"}
+                    : suggestion.state === "challenge"
+                      ? suggestion.challenge.premises.length > 0
+                        ? `Challenge from ${ollama.model}`
+                        : "Nothing here calls for a challenge."
+                      : "No suggestion"}
             </strong>
             <span className="spacer" />
             {suggestion.state === "ready" && (
@@ -204,6 +214,22 @@ export function EditorPane(props: Props) {
                 Add to my prompt
               </button>
             )}
+            {suggestion.state === "challenge" && suggestion.challenge.premises.length > 0 && (
+              <button
+                className="btn primary"
+                onClick={() =>
+                  accept(
+                    withQuestions(
+                      prompt.body,
+                      suggestion.challenge.premises.map((p) => p.push),
+                    ),
+                  )
+                }
+                title={`Adds what is said against each premise under your text, for you to answer. ${MOD}Z removes it.`}
+              >
+                Add to my prompt
+              </button>
+            )}
             <button className="btn quiet" onClick={cancel}>
               {suggestion.state === "working" ? "Cancel" : "Dismiss"}
             </button>
@@ -216,9 +242,27 @@ export function EditorPane(props: Props) {
               ))}
             </ul>
           )}
+          {suggestion.state === "challenge" && suggestion.challenge.premises.length > 0 && (
+            <div className="suggestion-challenge">
+              {suggestion.challenge.verdict && <p className="challenge-verdict">{suggestion.challenge.verdict}</p>}
+              <ol>
+                {suggestion.challenge.premises.map((p) => (
+                  <li key={p.push}>
+                    {p.premise && <span className="challenge-premise">{p.premise}</span>}
+                    {p.push}
+                  </li>
+                ))}
+              </ol>
+              {suggestion.challenge.next && (
+                <p>
+                  <span className="field-label">Before you send it</span> {suggestion.challenge.next}
+                </p>
+              )}
+            </div>
+          )}
           {suggestion.state === "failed" && (
             <p className="suggestion-problem">
-              Ollama could not {suggestion.ask === "questions" ? "review" : "rewrite"} this prompt: {suggestion.reason}
+              Ollama could not {ASKED[suggestion.ask]} this prompt: {suggestion.reason}
             </p>
           )}
         </aside>
@@ -248,6 +292,14 @@ export function EditorPane(props: Props) {
               title={`Ask ${ollama.model} what an AI would have to guess. Your text is not changed.`}
             >
               What is missing?
+            </button>
+            <button
+              className="link"
+              disabled={empty || suggestion.state === "working"}
+              onClick={() => void askOllama("challenge")}
+              title={`Ask ${ollama.model} to challenge the idea, not the wording: what it takes for granted, and what to do first. Your text is not changed.`}
+            >
+              Challenge this
             </button>
             <button className="link" disabled={empty || suggestion.state === "working"} onClick={() => void askOllama("rewrite")}>
               Improve with Ollama
