@@ -1,22 +1,45 @@
 # Changelog
 
-What changes for the people who use Promptolog, one section per version, the latest first. The installers of each version are on the [releases page](https://github.com/MariusMez/promptolog/releases).
+All notable changes to this project will be documented in this file.
 
-## 0.2.0 (2026-12-16)
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-16
 
 ### Added
 
-- **Challenge this**, a third Ollama action in the footer of the editor, after the `/office-hours` command of [gstack](https://github.com/garrytan/gstack). It is about the idea of a prompt, not its wording: two to four things the prompt takes for granted, each with what can be said against it and the question you have to answer, then where the model stands and the one thing to do before you send the prompt. "Add to my prompt" puts each premise and its objection under your text, for you to answer; `⌘Z` removes them. A small task that leaves nothing to challenge gets none. Settings, Ollama, has a box to let the model think first for it. ([#12](https://github.com/MariusMez/promptolog/issues/12))
+- "Challenge this", a third Ollama action in the footer of the editor, after the `/office-hours` command of [gstack](https://github.com/garrytan/gstack). It is about the idea of a prompt, not its wording: two to four things the prompt takes for granted, each with what can be said against it and the question you have to answer, then where the model stands and the one thing to do before you send the prompt. ([#12](https://github.com/MariusMez/promptolog/issues/12))
+- "Add to my prompt", for a challenge: each premise and its objection go under your text, for you to answer. `⌘Z` removes them.
+- A box in Settings, Ollama, to let the model think first for "Challenge this".
 
 ### Changed
 
-- The footer of the editor puts its Ollama links on a row of their own when the editor is narrow, rather than one text going over another.
-- Tauri 2.13 with its plugins, CodeMirror, React 19.3 and Vite 8.4.
+- The footer of the editor puts its Ollama links on a row of their own when the editor is narrow.
+- Update Tauri to 2.13 with its plugins, CodeMirror, React to 19.3 and Vite to 8.4.
 
 ### Fixed
 
-- Release: a run now finds the draft release for sure, and never publishes a version with an installer missing. ([#11](https://github.com/MariusMez/promptolog/pull/11))
+- "Looks like one you already wrote" no longer goes over the Ollama links in a narrow editor.
+- The release workflow finds the draft release for sure, and never publishes a version with an installer missing. ([#11](https://github.com/MariusMez/promptolog/pull/11))
 
-## 0.1.0 (2026-12-01)
+## [0.1.0] - 2026-12-01
 
-The first public version: prompts as plain text files in one folder per project, tags, search, the Activity page, reusable prompts, the import of prompts pasted or typed in Claude Code, Codex and Gemini CLI, the optional Ollama actions, and the installers for macOS, Windows and Linux. See its [release](https://github.com/MariusMez/promptolog/releases/tag/v0.1.0).
+### Added
+
+- Prompts as plain text files, in one folder per project, with a scratchpad and search.
+- Tags, with a colour and an order, and the list of a project by tag.
+- Reusable prompts, kept at the top of their project.
+- The Activity page.
+- Import of pasted prompts, grouped by subject, and of the prompts typed in Claude Code, Codex and Gemini CLI.
+- Merging projects that are the same, with undo.
+- Optional Ollama actions: "What is missing?", "Improve with Ollama", and grouping and tidying at import.
+- Light, dark and Cyberpunk themes.
+- A menu bar icon and a global shortcut to capture a prompt.
+- Installers for macOS, Windows and Linux.
+
+[unreleased]: https://github.com/MariusMez/promptolog/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/MariusMez/promptolog/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/MariusMez/promptolog/releases/tag/v0.1.0
