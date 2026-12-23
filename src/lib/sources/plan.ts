@@ -1,7 +1,7 @@
 /** Which prompts of a source an import takes, where they go, and what it leaves out. */
 import type { CapturedPrompt } from "../library";
 import { cleanProjectName, fold } from "../text";
-import { INBOX } from "../types";
+import { INBOX, type Links } from "../types";
 import { folderName, isExcluded, projectFor, repositoryOf } from "./folders";
 import { textKey } from "./lines";
 import { noiseOf } from "./noise";
@@ -51,8 +51,7 @@ export interface PlanContext {
   projects: string[];
   minLength: number;
   excluded: string[];
-  /** The project chosen for each working directory so far. */
-  folders: Record<string, string>;
+  links: Links;
 }
 
 /** Sort what a reader found into folders, each with the project its prompts would go to. Nothing is written. */
@@ -81,7 +80,7 @@ export function planImport(prompts: SourcePrompt[], context: PlanContext): Impor
   const exists = (name: string) => context.projects.some((project) => fold(project) === fold(name));
   const folders = [...byFolder].map(([cwd, list]): FolderPlan => {
     const project =
-      cwd === "" ? INBOX : (projectFor(cwd, context.projects, context.folders) ?? (cleanProjectName(context.folders[cwd] ?? folderName(cwd)) || INBOX));
+      cwd === "" ? INBOX : (projectFor(cwd, context.projects, context.links) ?? (cleanProjectName(folderName(cwd)) || INBOX));
     return { cwd, project, isNew: !exists(project), excluded: cwd !== "" && isExcluded(cwd, context.excluded), prompts: list };
   });
   folders.sort((a, b) => Number(a.cwd === "") - Number(b.cwd === "") || b.prompts.length - a.prompts.length || a.cwd.localeCompare(b.cwd));

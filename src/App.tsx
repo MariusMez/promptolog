@@ -5,6 +5,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { EditorPane } from "./components/EditorPane";
 import { ImportDialog } from "./components/ImportDialog";
 import { clampListWidth, LIST_WIDTH } from "./components/ListResizer";
+import { LinksDialog } from "./components/LinksDialog";
 import { MergeDialog } from "./components/MergeDialog";
 import { PromptList } from "./components/PromptList";
 import { SettingsDialog, type SettingsTab } from "./components/SettingsDialog";
@@ -45,7 +46,7 @@ import { useTray } from "./useTray";
 export default function App() {
   const api = useLibrary();
   const ollama = useOllama();
-  const sources = useSources(api.importCaptured);
+  const sources = useSources(api);
   const updates = useUpdates(api.flush);
   const { lib } = api;
   const [view, setView] = useState<View>({ kind: "all" });
@@ -59,6 +60,8 @@ export default function App() {
   const [deleting, setDeleting] = useState<string | null>(null);
   // The project that others are being merged into.
   const [mergingInto, setMergingInto] = useState<string | null>(null);
+  // The project whose AI projects are being chosen.
+  const [linkingTo, setLinkingTo] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Kept while Settings is closed: it opens again on the tab it was left on.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
@@ -104,6 +107,8 @@ export default function App() {
   }, [lib.prompts, lib.tags, query, searching, currentOrigin, currentView]);
 
   const selected = lib.prompts.find((p) => p.uid === api.selectedUid) ?? null;
+  // Whether prompts can come from AI tools: a tool is turned on, or was when projects were linked.
+  const sourcesOn = Object.values(sources.settings.sources).some((state) => state.enabled) || Object.keys(lib.links).length > 0;
   const deletingCount = deleting ? lib.prompts.filter((p) => p.project === deleting).length : 0;
   useEffect(() => {
     if (api.selectedUid) setActivityOpen(false);
@@ -146,6 +151,7 @@ export default function App() {
     setCaptureOpen(false);
     setImportingFrom(null);
     setMergingInto(null);
+    setLinkingTo(null);
     setSettingsOpen(true);
   }, []);
   const openCapture = useCallback(() => {
@@ -153,6 +159,7 @@ export default function App() {
     setSettingsOpen(false);
     setImportingFrom(null);
     setMergingInto(null);
+    setLinkingTo(null);
     setCaptureOpen(true);
   }, []);
   // The review of an import from a tool takes the place of the window it was asked from: Settings, or the import view.
@@ -329,6 +336,15 @@ export default function App() {
         onSelect={api.select}
         onCopy={(uid) => void api.copy(uid)}
         onNew={() => newPrompt()}
+        onLinks={
+          sourcesOn
+            ? (name) => {
+                dismissToast();
+                setLinkingTo(name);
+              }
+            : undefined
+        }
+        links={lib.links}
         width={listWidth}
         onWidth={(width) => {
           setListWidth(width);
@@ -339,6 +355,7 @@ export default function App() {
         onScratch={setScratch}
         onSaveScratch={() => void saveScratchNote()}
         onRenameProject={async (from, to) => {
+          await sources.keepFolders([from]);
           const name = await api.renameProject(from, to);
           setView({ kind: "project", name });
         }}
@@ -462,12 +479,22 @@ export default function App() {
         <MergeDialog
           lib={lib}
           into={mergingInto}
-          imports={Object.keys(sources.settings.folders).length > 0}
-          onMerge={(projects) =>
-            // The folders of the other tools that went to a merged project follow it, and come back with an undo.
-            api.mergeProjects(projects, mergingInto, (merged) => sources.refile(lib.projects, merged, mergingInto))
-          }
+          imports={sourcesOn}
+          onMerge={async (projects) => {
+            await sources.keepFolders(projects);
+            await api.mergeProjects(projects, mergingInto);
+          }}
           onClose={() => setMergingInto(null)}
+        />
+      )}
+
+      {linkingTo && (
+        <LinksDialog
+          lib={lib}
+          project={linkingTo}
+          sources={sources}
+          onSave={(changes, uids) => void api.linkTo(linkingTo, changes, uids)}
+          onClose={() => setLinkingTo(null)}
         />
       )}
 

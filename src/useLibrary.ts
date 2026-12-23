@@ -11,8 +11,11 @@ import {
   finalizeName,
   importPrompts,
   knownSources,
+  linkFolders,
   mergeProject,
   movePrompt,
+  movePrompts,
+  readLinks,
   renameProject,
   restoreProject,
   restorePrompt,
@@ -33,7 +36,7 @@ import { copyText, getFs, getRoot, saveRoot } from "./lib/platform";
 import { textKey } from "./lib/sources/lines";
 import type { Tag } from "./lib/tags";
 import { isProvisionalName } from "./lib/text";
-import { INBOX, type Library, type Prompt } from "./lib/types";
+import { INBOX, type Library, type Links, type Prompt } from "./lib/types";
 
 export interface Toast {
   id: number;
@@ -48,6 +51,7 @@ export interface LibraryHolds {
   /** `textKey` of every prompt. */
   texts: Set<string>;
   projects: string[];
+  links: Links;
 }
 
 const SAVE_DELAY = 500;
@@ -74,7 +78,7 @@ export function useLibrary() {
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [root, setRoot] = useState("");
-  const [lib, setLib] = useState<Library>({ projects: [], prompts: [], tags: [] });
+  const [lib, setLib] = useState<Library>({ projects: [], prompts: [], tags: [], links: {} });
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [focusUid, setFocusUid] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -406,8 +410,10 @@ export function useLibrary() {
       if (!fsRef.current) throw new Error("The library is not loaded yet.");
       await queue.current;
       const name = await renameProject(fsRef.current, rootRef.current, from, to);
+      const links = await readLinks(fsRef.current, rootRef.current);
       commit((l) => ({
         ...l,
+        links,
         projects: l.projects.map((p) => (p === from ? name : p)).sort(byProject),
         prompts: l.prompts.map((p) => (p.project === from ? { ...p, project: name, id: `${name}/${p.fileName}` } : p)),
       }));
@@ -422,9 +428,11 @@ export function useLibrary() {
       void flush();
       return enqueue(async (fs, root) => {
         const trashed = await trashProject(fs, root, project);
+        const links = await readLinks(fs, root);
         const gone = libRef.current.prompts.filter((p) => p.project === project);
         commit((l) => ({
           ...l,
+          links,
           projects: l.projects.filter((p) => p !== project),
           prompts: l.prompts.filter((p) => p.project !== project),
         }));
@@ -435,8 +443,10 @@ export function useLibrary() {
         notify(`Project “${project}” deleted.`, () => {
           void enqueue(async (fs2, root2) => {
             const name = await restoreProject(fs2, root2, trashed);
+            const back = await readLinks(fs2, root2);
             commit((l) => ({
               ...l,
+              links: back,
               projects: [...l.projects, name].sort(byProject),
               prompts: [...gone.map((p) => ({ ...p, project: name, id: `${name}/${p.fileName}` })), ...l.prompts],
             }));
@@ -447,12 +457,9 @@ export function useLibrary() {
     [commit, enqueue, flush, notify],
   );
 
-  /**
-   * Merge `projects` into `into`: their prompts move there, and their emptied folders to the trash folder.
-   * `onMerged` is told which projects went in, and may return what else an undo has to put back.
-   */
+  /** Merge `projects` into `into`: their prompts and links move there, and their emptied folders to the trash folder. */
   const mergeProjects = useCallback(
-    (projects: string[], into: string, onMerged?: (merged: string[]) => (() => void) | void) => {
+    (projects: string[], into: string) => {
       void flush();
       return enqueue(async (fs, root) => {
         const done: MergedProject[] = [];
@@ -460,8 +467,10 @@ export function useLibrary() {
           for (const project of projects) {
             const merged = await mergeProject(fs, root, project, into);
             done.push(merged);
+            const links = await readLinks(fs, root);
             commit((l) => ({
               ...l,
+              links,
               projects: [...new Set([...l.projects.filter((p) => p !== project), into])].sort(byProject),
               prompts: rehomed(l.prompts, project, into, merged.moved.map((file) => [file.from, file.to])),
             }));
@@ -471,16 +480,16 @@ export function useLibrary() {
           throw e;
         } finally {
           if (done.length > 0) {
-            const putBack = onMerged?.(done.map((merged) => merged.project));
             const what = done.length === 1 ? `“${done[0].project}”` : `${done.length} projects`;
             notify(`${what} merged into “${into}”.`, () => {
-              putBack?.();
               void enqueue(async (fs2, root2) => {
                 try {
                   for (const merged of [...done].reverse()) {
                     const back = await unmergeProject(fs2, root2, merged);
+                    const links = await readLinks(fs2, root2);
                     commit((l) => ({
                       ...l,
+                      links,
                       projects: [...new Set([...l.projects, back.project])].sort(byProject),
                       prompts: rehomed(l.prompts, into, back.project, back.moved.map((file) => [file.to, file.from])),
                     }));
@@ -496,6 +505,54 @@ export function useLibrary() {
       });
     },
     [commit, enqueue, flush, load, notify],
+  );
+
+  /**
+   * Say which project takes the prompts of folders of the AI tools. `choose` is told what the library holds when
+   * its turn comes in the disk queue. Resolves to true, or to undefined when it failed (a toast says why).
+   */
+  const link = useCallback(
+    (choose: (lib: Library) => Record<string, string | null>) =>
+      enqueue(async (fs, root) => {
+        const changes = choose(libRef.current);
+        if (Object.keys(changes).length === 0) return true;
+        const links = await linkFolders(fs, root, changes);
+        // A project named in a link and that did not exist does now.
+        commit((l) => ({ ...l, links, projects: [...new Set([...l.projects, ...Object.values(links)])].sort(byProject) }));
+        return true;
+      }),
+    [commit, enqueue],
+  );
+
+  /** `link`, chosen for one project: the prompts `uids`, that wait in the Inbox, move there too. The toast offers to undo both. */
+  const linkTo = useCallback(
+    (project: string, changes: Record<string, string>, uids: string[]) => {
+      void flush();
+      const bring = async (from: string, to: string) => {
+        const wanted = new Set(uids);
+        await enqueue(async (fs, root) => {
+          const moving = libRef.current.prompts.filter((p) => wanted.has(p.uid) && p.project === from);
+          try {
+            const moved = new Map((await movePrompts(fs, root, moving, to)).map((p) => [p.uid, p]));
+            commit((l) => ({ ...l, prompts: l.prompts.map((p) => moved.get(p.uid) ?? p) }));
+          } catch (e) {
+            void load(true); // some files moved and others did not: the folders say which
+            throw e;
+          }
+        });
+      };
+      const before = libRef.current.links;
+      return link(() => changes).then(async (linked) => {
+        if (!linked) return;
+        const what = uids.length === 0 ? "" : ` ${uids.length.toLocaleString()} ${uids.length === 1 ? "prompt" : "prompts"} moved from the Inbox.`;
+        notify(`AI projects of “${project}” saved.${what}`, () => {
+          void link(() => Object.fromEntries(Object.keys(changes).map((cwd) => [cwd, before[cwd] ?? null])));
+          void bring(project, INBOX);
+        });
+        await bring(INBOX, project);
+      });
+    },
+    [commit, enqueue, flush, link, load, notify],
   );
 
   const importGroups = useCallback(
@@ -520,8 +577,8 @@ export function useLibrary() {
   const importCaptured = useCallback(
     async (choose: (holds: LibraryHolds) => CapturedPrompt[], onProgress?: (done: number, total: number) => void) => {
       return enqueue(async (fs, root) => {
-        const { projects, prompts } = libRef.current;
-        const items = choose({ known: await knownSources(fs, root), texts: new Set(prompts.map((p) => textKey(p.body))), projects });
+        const { projects, prompts, links } = libRef.current;
+        const items = choose({ known: await knownSources(fs, root), texts: new Set(prompts.map((p) => textKey(p.body))), projects, links });
         if (items.length === 0) return 0;
         const added = await addCaptured(fs, root, items, (done) => onProgress?.(done, items.length));
         commit((l) => ({
@@ -544,7 +601,7 @@ export function useLibrary() {
       setRoot(path);
       selectedRef.current = null;
       setSelectedUid(null);
-      libRef.current = { projects: [], prompts: [], tags: [] };
+      libRef.current = { projects: [], prompts: [], tags: [], links: {} };
       setPhase("loading");
       try {
         await ensureLibrary(fsRef.current!, path);
@@ -584,6 +641,8 @@ export function useLibrary() {
     renameProject: renameProjectTo,
     removeProject,
     mergeProjects,
+    link,
+    linkTo,
     importGroups,
     importCaptured,
     changeRoot,

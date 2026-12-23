@@ -40,7 +40,10 @@ export interface SourcesSettings {
   minLength: number;
   /** Folders whose prompts are never imported, sub-folders included. */
   excluded: string[];
-  /** The project chosen for each working directory. */
+  /**
+   * The project chosen for each working directory, by its name, as versions up to 0.2 kept it. The projects hold
+   * it themselves now (`Library.links`): `useSources` hands these over to them, and leaves this empty.
+   */
   folders: Record<string, string>;
 }
 

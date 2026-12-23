@@ -68,6 +68,7 @@ Issues and pull requests are welcome. The ideas for what comes next are in the [
 - **Write first.** `⌘N` opens an empty prompt, you type, it is saved as you go. The first line is the title.
 - **Scratchpad.** The box under the list is always there: type an idea, `⌘↵` saves it to the Inbox without leaving the prompt you were reading. From any application, `Ctrl+Alt+N` brings the window forward with the same note in a larger box, ready to type.
 - **Projects.** One folder per project, plus an Inbox for what is not filed yet. Move a prompt with the Project menu above the editor. Rename or delete a project with the links next to its name, above its list. "Merge…", next to them, is for a project that exists under several names, after an import for instance: tick the other names, and their prompts move into the project shown, with their dates. Undo is offered.
+- **AI projects.** The name of a project is a label of your own. Under it, once a source is turned on, "AI projects" says which projects of your AI tools send their prompts there: for Claude Code, Codex and Gemini CLI, a project is the folder they work in. Tick as many as you like, whatever they are called (the API, the site and the mobile application of one client, for instance). Their prompts that were waiting in the Inbox can move there at the same time.
 - **To use / Used.** A new prompt is "to use". Copy (`⌘⇧C`, or the button on a row) puts the text on the clipboard and marks it as used; it stays in the project as history. Undo is offered each time.
 - **Reusable.** Some prompts are pasted again and again ("write an issue for this request"). Turn on "Reusable", above the editor, and the prompt is listed first in its project, under "Reusable": copying it does not mark it as used, and it is not counted in the numbers of the sidebar, which are the prompts waiting to be used. Search finds it like any other, with its own mark.
 - **Tags.** A tag is a name and a colour ("bug", "idea", "doc"), made in Settings, under Tags, and good for the prompts of every project. Drag a tag there by the dots before it (or use `↑` and `↓` on them) to change the order of the tags, which is the one they are shown in everywhere. The row above the text of a prompt shows all of them: click one to put it on the prompt, click again to take it off. The list shows the tags of each prompt. In the sidebar, the arrow before a project (or before "All prompts") unfolds the tags its prompts have, with the number of prompts for each: choose one, and the list keeps to those prompts, until the tag next to its title is clicked. A prompt written while the list is kept to a tag has that tag. Deleting a tag takes it off its prompts and deletes none of them.
@@ -92,6 +93,7 @@ By default `~/Promptolog` (change it in Settings). The folder must be inside you
   My project/
     2026-11-11 1524 first words of the prompt.txt   <- the prompt, nothing else
     _promptolog.json                                <- first-written / used dates, origin, "reusable" mark and tags, per file name
+    _links.json                                     <- the projects of your AI tools whose prompts go here, by folder (only if there are some)
   _tags.json                                        <- the tags: an id, a name and a colour each
   _trash/                                           <- deleted prompts and projects
 ```
@@ -127,7 +129,7 @@ Of what was typed, an import leaves out:
 
 Prompts typed in a terminal can hold client data that this check does not see. Importing copies them into your prompts folder, which you may be syncing.
 
-A folder goes to the project you chose for it in a review, else to the project named like it, else to the project of the closest folder above it that has one. A worktree (`app/.claude/worktrees/fix`) counts as its repository. Settings lists these choices and lets you change them. Merging projects changes them too: a folder that went to a merged project goes to the project that took it.
+A folder goes to the project it is linked to, by a review or by "AI projects" under the name of a project, else to the project named like it, else to the project of the closest folder above it that has one, else to the Inbox. A worktree (`app/.claude/worktrees/fix`) counts as its repository. Several folders can be linked to one project, and Settings lists the links. They are kept in the folder of the project, so they follow it when it is renamed, in the app or outside, when it is merged into another, deleted or restored.
 
 The files of the tools are not documented formats. Each reader says in its first lines which version it was checked against (`src/lib/sources/`), passes over what it does not understand, and reports in Settings a source it cannot read at all, while the others go on.
 
@@ -136,7 +138,7 @@ The files of the tools are not documented formats. Each reader says in its first
 ```
 src/
   lib/
-    library.ts     the on-disk library: scan, create, save, rename, move, merge, trash, import, tags
+    library.ts     the on-disk library: scan, create, save, rename, move, merge, trash, import, tags, links
     tags.ts        what a tag is, and the changes to the list of tags: one more, another name, another colour
     text.ts        titles, previews, file names, splitting pasted text
     search.ts      search, highlighting, "similar prompt" detection
@@ -159,7 +161,7 @@ src/
   components/      Sidebar, PromptList (with the scratchpad, and ListResizer, the line that sets its width),
                    EditorPane, TextEditor, Activity, ImportDialog, Tabs, TagsSettings (the Tags tab of
                    Settings), SourcesSettings (in Settings and in the import view), and the modal windows built on Modal: SettingsDialog, CaptureDialog,
-                   ConfirmDialog, MergeDialog, SourceImportDialog (the review of an import from a tool)
+                   ConfirmDialog, MergeDialog, LinksDialog, SourceImportDialog (the review of an import from a tool)
 src-tauri/
   src/lib.rs               registers the plugins, and shows the window again on a Dock click (macOS)
   capabilities/*.json      what the window is allowed to do (files under $HOME, clipboard write,

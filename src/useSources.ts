@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getFs, getHome, getSources, saveSources } from "./lib/platform";
 import { readerOf, SOURCES } from "./lib/sources";
-import { cleanPath, isExcluded, refiled } from "./lib/sources/folders";
+import { adopted, isExcluded, projectNamed, toolFolders, type ToolFolder } from "./lib/sources/folders";
 import { automaticChoice, chosenPrompts, planImport, type ImportPlan } from "./lib/sources/plan";
 import type { SourcesSettings, SourceState } from "./lib/sources/settings";
-import type { SourceId } from "./lib/sources/types";
+import type { SourceId, SourcePrompt } from "./lib/sources/types";
 import { cleanProjectName } from "./lib/text";
 import { INBOX } from "./lib/types";
 import type { LibraryApi } from "./useLibrary";
@@ -38,7 +38,7 @@ const describe = (error: unknown) => (error instanceof Error ? error.message : S
  * Prompts typed in other tools (see lib/sources): which tools are read, the import that is reviewed first,
  * and the one that follows without a review. The files of the tools are only read.
  */
-export function useSources(importCaptured: LibraryApi["importCaptured"]) {
+export function useSources({ lib, importCaptured, link }: Pick<LibraryApi, "lib" | "importCaptured" | "link">) {
   const [settings, setSettings] = useState<SourcesSettings>(getSources);
   // The tools that left a history on this machine; null until looked for.
   const [found, setFound] = useState<SourceId[] | null>(null);
@@ -81,7 +81,7 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
         let plan: ImportPlan | undefined;
         // Adds nothing: this is how to learn what the library holds while nothing else is changing it.
         await addToLibrary.current((holds) => {
-          plan = planImport(prompts, { ...holds, ...current.current });
+          plan = planImport(prompts, { ...holds, minLength: current.current.minLength, excluded: current.current.excluded });
           return [];
         });
         if (!plan) throw new Error("The library could not be read.");
@@ -95,8 +95,8 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
   );
 
   /**
-   * Import what the review chose, and remember the choices: the project of each folder, and the folders
-   * left out, which stay out of later imports. Resolves to the number of prompts added, or undefined on failure.
+   * Import what the review chose, and remember the choices: each folder is linked to its project, and the
+   * folders left out stay out of later imports. Resolves to the number of prompts added, or undefined on failure.
    */
   const confirm = useCallback(
     async (id: SourceId, reviewed: Review, choices: FolderChoice[], keepImporting: boolean, onProgress?: (done: number, total: number) => void) => {
@@ -110,13 +110,14 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
         onProgress,
       );
       if (added === undefined) return undefined;
+      await link(() =>
+        Object.fromEntries(choices.filter((choice) => choice.included && choice.cwd !== "").map((choice) => [choice.cwd, cleanProjectName(choice.project) || INBOX])),
+      );
       change((s) => {
-        const folders = { ...s.folders };
         let excluded = s.excluded;
         for (const choice of choices) {
           if (choice.cwd === "") continue;
           if (choice.included) {
-            folders[choice.cwd] = cleanProjectName(choice.project) || INBOX;
             excluded = excluded.filter((folder) => folder !== choice.cwd);
           } else if (!isExcluded(choice.cwd, excluded)) {
             excluded = [...excluded, choice.cwd];
@@ -130,11 +131,42 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
           checkedAt: reviewed.readAt,
           last: { at: Date.now(), added, secrets: reviewed.leftOut.secrets.length, unreadable: reviewed.unreadable },
         };
-        return { ...s, folders, excluded, sources: { ...s.sources, [id]: state } };
+        return { ...s, excluded, sources: { ...s.sources, [id]: state } };
       });
       return added;
     },
-    [change],
+    [change, link],
+  );
+
+  /** The folders that prompts were typed in, for the tools that are turned on. A tool that cannot be read is passed over. */
+  const survey = useCallback(async (): Promise<ToolFolder[]> => {
+    const [fs, home] = await Promise.all([getFs(), getHome()]);
+    const read: { source: SourceId; prompts: SourcePrompt[] }[] = [];
+    for (const reader of SOURCES) {
+      if (!current.current.sources[reader.id].enabled) continue;
+      const result = await reader.read(fs, home).catch(() => null);
+      if (result) read.push({ source: reader.id, prompts: result.prompts });
+    }
+    return toolFolders(read).filter((folder) => !isExcluded(folder.cwd, current.current.excluded));
+  }, []);
+
+  /**
+   * To call before `projects` change name or are merged. A folder that no project was chosen for goes to the
+   * project that has its name: it is linked to it now, or it would lose it with the name.
+   */
+  const keepFolders = useCallback(
+    async (projects: string[]) => {
+      const folders = await survey().catch(() => []);
+      await link(({ links }) =>
+        Object.fromEntries(
+          folders.flatMap(({ cwd }) => {
+            const project = cwd in links ? null : projectNamed(cwd, projects);
+            return project ? [[cwd, project]] : [];
+          }),
+        ),
+      );
+    },
+    [link, survey],
   );
 
   /**
@@ -145,6 +177,11 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
     if (syncing.current) return;
     syncing.current = true;
     try {
+      // The choices made with a version that kept them here, by the name of the project: the projects hold them now.
+      const { folders: remembered } = current.current;
+      if (Object.keys(remembered).length > 0 && (await link(({ projects, links }) => adopted(remembered, projects, links)))) {
+        change((s) => ({ ...s, folders: {} }));
+      }
       const [fs, home] = await Promise.all([getFs(), getHome()]);
       for (const reader of SOURCES) {
         const state = current.current.sources[reader.id];
@@ -158,7 +195,7 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
             prompts.length === 0
               ? 0
               : await addToLibrary.current((holds) => {
-                  plan = planImport(prompts, { ...holds, ...current.current });
+                  plan = planImport(prompts, { ...holds, minLength: current.current.minLength, excluded: current.current.excluded });
                   return chosenPrompts(reader.id, automaticChoice(plan));
                 });
           if (added === undefined) continue; // the library said why in a toast; the next focus tries again
@@ -176,7 +213,7 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
     } finally {
       syncing.current = false;
     }
-  }, [changeSource]);
+  }, [change, changeSource, link]);
 
   return {
     settings,
@@ -185,35 +222,15 @@ export function useSources(importCaptured: LibraryApi["importCaptured"]) {
     review,
     confirm,
     sync,
+    survey,
+    keepFolders,
+    /** The project of each folder, as the projects hold them. */
+    links: lib.links,
+    setLink: (cwd: string, project: string) => link(() => ({ [cwd]: project })),
     setEnabled: (id: SourceId, enabled: boolean) => changeSource(id, { enabled }),
     setAuto: (id: SourceId, auto: boolean) => changeSource(id, { auto }),
     setMinLength: (minLength: number) => change((s) => ({ ...s, minLength })),
     setExcluded: (excluded: string[]) => change((s) => ({ ...s, excluded })),
-    /** Choose the project of a folder; an empty name forgets the choice. */
-    setFolder: (cwd: string, project: string) =>
-      change((s) => {
-        const folders = { ...s.folders };
-        if (cleanProjectName(project)) folders[cleanPath(cwd)] = cleanProjectName(project);
-        else delete folders[cleanPath(cwd)];
-        return { ...s, folders };
-      }),
-    /**
-     * Projects were merged into `into`: the folders that went to one of them go to `into` from now on.
-     * `projects` is the list from before the merge. Returns what puts those choices back, for an undo.
-     */
-    refile: (projects: string[], merged: string[], into: string) => {
-      const before = current.current.folders;
-      change((s) => ({ ...s, folders: refiled(s.folders, projects, merged, into) }));
-      const after = current.current.folders;
-      return () =>
-        change((s) => ({
-          ...s,
-          // Only the choices the merge changed, and that nobody changed again since.
-          folders: Object.fromEntries(
-            Object.entries(s.folders).map(([cwd, project]) => [cwd, after[cwd] !== before[cwd] && project === after[cwd] ? before[cwd] : project]),
-          ),
-        }));
-    },
   };
 }
 

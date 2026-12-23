@@ -2,9 +2,10 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEve
 import { MOD } from "../lib/platform";
 import { excerpt } from "../lib/search";
 import { sourceLabel } from "../lib/sources";
+import { folderName } from "../lib/sources/folders";
 import { tagsOf, type Tag } from "../lib/tags";
 import { previewOf, shortDate, titleOf } from "../lib/text";
-import { INBOX, type Origin, type Prompt, type View } from "../lib/types";
+import { INBOX, type Links, type Origin, type Prompt, type View } from "../lib/types";
 import { CopyIcon, Marked, statusOf, StatusMark, tagColor, TagChip } from "./bits";
 import { ListResizer } from "./ListResizer";
 
@@ -33,6 +34,9 @@ interface Props {
   onDeleteProject: (name: string) => void;
   /** Opens the choice of the projects to merge into this one; absent when there is none to merge. */
   onMergeInto?: (name: string) => void;
+  /** Opens the choice of the projects of the AI tools that go to this one; absent while no tool is turned on. */
+  onLinks?: (name: string) => void;
+  links: Links;
   /** How wide the list is, in pixels, and what the separator on its right edge calls when it has changed it. */
   width: number;
   onWidth: (width: number) => void;
@@ -212,7 +216,8 @@ export function PromptList(props: Props) {
   // Under a tag the list is a part of the project: what is done to the whole project is not offered there.
   const project = !searching && !tag && view.kind === "project" ? view.name : null;
   const ownProject = project !== INBOX ? project : null;
-  const { onMergeInto } = props;
+  const { onMergeInto, onLinks } = props;
+  const linked = Object.keys(props.links).filter((cwd) => props.links[cwd] === ownProject);
 
   return (
     <section className="list-pane" aria-label="Prompts" style={{ "--list-width": `${props.width}px` } as CSSProperties}>
@@ -305,6 +310,15 @@ export function PromptList(props: Props) {
           </>
         )}
       </div>
+      {ownProject && onLinks && !renaming && (
+        <button
+          className="list-links"
+          title={["Choose the projects of your AI tools whose prompts go here", ...linked].join("\n")}
+          onClick={() => onLinks(ownProject)}
+        >
+          {linked.length > 0 ? `AI projects: ${linked.map(folderName).join(", ")}` : "AI projects…"}
+        </button>
+      )}
 
       <div className="rows" role="listbox" aria-label={heading} ref={listRef}>
         {searching ? (

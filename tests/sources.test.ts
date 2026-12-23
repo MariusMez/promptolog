@@ -4,7 +4,7 @@ import { createMemoryFs } from "../src/lib/fs/memoryFs";
 import { claudeCode, fullText, parseHistoryLine } from "../src/lib/sources/claudeCode";
 import { codex, parseRolloutLine } from "../src/lib/sources/codex";
 import { geminiCli, parseLogs } from "../src/lib/sources/geminiCli";
-import { folderName, isExcluded, projectFor, refiled, repositoryOf, shortPath } from "../src/lib/sources/folders";
+import { adopted, folderName, isExcluded, projectFor, projectNamed, repositoryOf, shortPath, toolFolders } from "../src/lib/sources/folders";
 import { linesOf, textKey, WHOLE_FILE_LIMIT } from "../src/lib/sources/lines";
 import { looksSecret, noiseOf, typedLength, withoutSecrets } from "../src/lib/sources/noise";
 import { automaticChoice, chosenPrompts, planImport, type PlanContext } from "../src/lib/sources/plan";
@@ -168,12 +168,31 @@ describe("from a folder to a project", () => {
     expect(projectFor("/Users/me/dev/old", projects, remembered)).toBeNull(); // its project is gone
   });
 
-  it("sends the folders of a merged project to the project that took it", () => {
-    const remembered = { "/Users/me/dev/api": "facturo", "/Users/me/dev/fleet": "Forge-Fleet_patching", "/Users/me/dev/infra": "Serveurs", "/Users/me/dev/old": "Projet supprimé" };
-    const after = refiled(remembered, projects, ["Facturo", "Forge fleet patching"], "Serveurs");
-    expect(after).toEqual({ "/Users/me/dev/api": "Serveurs", "/Users/me/dev/fleet": "Serveurs", "/Users/me/dev/infra": "Serveurs", "/Users/me/dev/old": "Projet supprimé" });
-    expect(projectFor("/Users/me/dev/api/front", [INBOX, "Serveurs"], after)).toBe("Serveurs");
-    expect(refiled(remembered, projects, [], "Serveurs")).toEqual(remembered);
+  it("follows the link of a folder whatever the project is called, and to the letter when two names are alike", () => {
+    const links = { "/Users/me/dev/api": "Cuisine", "/Users/me/dev/facturo": INBOX, "/Users/me/dev/front": "site-photo" };
+    const named = [INBOX, "Facturo", "Cuisine", "Site photo", "site-photo"];
+    expect(projectFor("/Users/me/dev/api", named, links)).toBe("Cuisine");
+    expect(projectFor("/Users/me/dev/facturo", named, links)).toBe(INBOX); // kept out of the project that has its name
+    expect(projectFor("/Users/me/dev/front", named, links)).toBe("site-photo");
+    expect(projectNamed("/Users/me/dev/facturo/.claude/worktrees/fix", named)).toBe("Facturo");
+  });
+
+  it("takes up the choices of an earlier version whose project is still there", () => {
+    const remembered = { "/Users/me/dev/api": "facturo", "/Users/me/dev/fleet": "Forge-Fleet_patching", "/Users/me/dev/infra": "Serveurs", "/Users/me/dev/old": "Projet renommé" };
+    expect(adopted(remembered, projects, { "/Users/me/dev/infra": "Facturo" })).toEqual({ "/Users/me/dev/api": "Facturo", "/Users/me/dev/fleet": "Forge fleet patching" });
+  });
+
+  it("lists the folders the tools were used in, the last one first", () => {
+    const typed = (cwd: string | undefined, date: number): SourcePrompt => ({ text: "…", date, cwd, sourceId: `t:${date}` });
+    expect(
+      toolFolders([
+        { source: "claude-code", prompts: [typed("/dev/api", 1), typed("/dev/infra", 5), typed("/dev/api/.claude/worktrees/fix", 3), typed(undefined, 9)] },
+        { source: "codex", prompts: [typed("/dev/api/", 7)] },
+      ]),
+    ).toEqual([
+      { cwd: "/dev/api", sources: ["claude-code", "codex"], last: 7, sourceIds: ["t:1", "t:3", "t:7"] },
+      { cwd: "/dev/infra", sources: ["claude-code"], last: 5, sourceIds: ["t:5"] },
+    ]);
   });
 
   it("excludes a folder and what is inside it", () => {
@@ -197,7 +216,7 @@ describe("planning an import", () => {
     projects: [INBOX, "Facturo"],
     minLength: DEFAULT_MIN_LENGTH,
     excluded: [],
-    folders: {},
+    links: {},
     ...more,
   });
 
@@ -228,11 +247,10 @@ describe("planning an import", () => {
     expect(plan.folders.flatMap((f) => f.prompts).sort((a, b) => a.date - b.date)).toEqual([client, lost, worktree]);
   });
 
-  it("uses the project chosen before for a folder, even one not created yet", () => {
-    const plan = planImport([blog], context({ folders: { "/Users/me/dev/blog-photo": "Blog" } }));
-    expect(plan.folders[0]).toMatchObject({ project: "Blog", isNew: true });
-    const filed = planImport([blog], context({ projects: [INBOX, "Blog"], folders: { "/Users/me/dev/blog-photo": "blog" } }));
-    expect(filed.folders[0]).toMatchObject({ project: "Blog", isNew: false });
+  it("sends every folder linked to a project there, whatever they are called", () => {
+    const plan = planImport([blog, facture], context({ projects: [INBOX, "Site"], links: { [blog.cwd!]: "Site", [facture.cwd!]: "Site" } }));
+    expect(plan.folders.map((f) => [f.project, f.isNew])).toEqual([["Site", false], ["Site", false]]);
+    expect(automaticChoice(plan).map((f) => f.project)).toEqual(["Site", "Site"]);
   });
 
   it("keeps a text sent several times once, at its first date, and files each prompt where it was chosen", () => {

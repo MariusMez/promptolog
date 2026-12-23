@@ -33,7 +33,14 @@ export interface Library {
   prompts: Prompt[];
   /** The tags a prompt of any project can have, in the order Settings gives them: they are listed in it everywhere. */
   tags: Tag[];
+  links: Links;
 }
+
+/**
+ * The project that takes the prompts of each project of the AI tools, keyed by what names it there: its folder.
+ * Several can go to the same one, whatever they are called. The name of a project here is a label, and no more.
+ */
+export type Links = Record<string, string>;
 
 /** Folder that receives prompts not assigned to a project yet. */
 export const INBOX = "Inbox";

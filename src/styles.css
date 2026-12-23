@@ -323,7 +323,6 @@ input[type="search"],
 .new-project input,
 .rename input,
 .setting-row input,
-.source-map-row input,
 .tag-label,
 .group-name {
   height: 28px;
@@ -596,6 +595,27 @@ input[type="search"],
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Under the name of a project: the projects of the AI tools whose prompts go there. */
+.list-links {
+  align-self: flex-start;
+  max-width: calc(100% - 28px);
+  margin: -5px 14px 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.list-links:hover {
+  color: var(--ink);
+  text-decoration: underline;
 }
 
 .rename {
@@ -1844,6 +1864,17 @@ details[open] > summary.session::after {
   overflow-wrap: anywhere;
 }
 
+/* The choice of the projects of the AI tools that go to a project: the same window, with a second line per row. */
+.links {
+  width: min(560px, calc(100% - 32px));
+}
+
+.link-about {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* A row of tabs over the one panel they fill: Settings, and the first step of the import. */
 .tabs {
   display: flex;
@@ -2063,7 +2094,7 @@ details[open] > summary.session::after {
   min-width: 0;
 }
 
-.source-map-row input {
+.source-map-row select {
   flex: none;
   width: 190px;
 }

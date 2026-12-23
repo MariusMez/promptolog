@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { dayKey } from "../lib/activity";
 import { SOURCES } from "../lib/sources";
 import { shortPath } from "../lib/sources/folders";
@@ -20,26 +20,6 @@ const LONGEST_MINIMUM = 500;
 
 const many = (count: number, one: string, more = one + "s") => `${count.toLocaleString()} ${count === 1 ? one : more}`;
 
-/** The project of one folder. What is typed is kept when the field is left; an empty field forgets the folder. */
-function FolderProject({ cwd, project, list, onChange }: { cwd: string; project: string; list: string; onChange: (project: string) => void }) {
-  const [name, setName] = useState(project);
-  useEffect(() => setName(project), [project]);
-  return (
-    <li className="source-map-row">
-      <span className="path" title={cwd}>
-        {shortPath(cwd)}
-      </span>
-      <input
-        list={list}
-        aria-label={`Project for ${shortPath(cwd)}`}
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        onBlur={() => onChange(name)}
-      />
-    </li>
-  );
-}
-
 /**
  * The AI tools found on this computer, whether their prompts are imported, and what the imports leave out.
  * Everything applies as soon as it is changed.
@@ -53,7 +33,6 @@ export function SourcesSettings({ sources, projects, prompts, onImportFrom }: Pr
   const [minLength, setMinLength] = useState(String(settings.minLength));
   const savedExcluded = settings.excluded.join("\n");
   const [excluded, setExcluded] = useState(savedExcluded);
-  const projectList = useId();
   useEffect(() => setMinLength(String(settings.minLength)), [settings.minLength]);
   useEffect(() => setExcluded(savedExcluded), [savedExcluded]);
 
@@ -85,7 +64,7 @@ export function SourcesSettings({ sources, projects, prompts, onImportFrom }: Pr
   const readers = SOURCES.filter((reader) => found?.includes(reader.id));
   const missing = SOURCES.filter((reader) => !found?.includes(reader.id)).map((reader) => reader.label);
   const anyOn = readers.some((reader) => settings.sources[reader.id].enabled);
-  const mapped = Object.entries(settings.folders).sort(([a], [b]) => a.localeCompare(b));
+  const mapped = Object.entries(sources.links).sort(([a], [b]) => a.localeCompare(b));
 
   return (
     <>
@@ -195,19 +174,26 @@ export function SourcesSettings({ sources, projects, prompts, onImportFrom }: Pr
       {anyOn && mapped.length > 0 && (
         <details className="source-map">
           <summary>The project of each folder ({mapped.length})</summary>
-          <datalist id={projectList}>
-            {projects.map((project) => (
-              <option key={project} value={project} />
-            ))}
-          </datalist>
           <ul>
             {mapped.map(([cwd, project]) => (
-              <FolderProject key={cwd} cwd={cwd} project={project} list={projectList} onChange={(name) => sources.setFolder(cwd, name)} />
+              <li key={cwd} className="source-map-row">
+                <span className="path" title={cwd}>
+                  {shortPath(cwd)}
+                </span>
+                <select aria-label={`Project for ${shortPath(cwd)}`} value={project} onChange={(e) => void sources.setLink(cwd, e.target.value)}>
+                  {projects.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </li>
             ))}
           </ul>
           <p className="setting-note">
-            New prompts from a folder go to its project. From a folder that has none, or whose project is gone, they go to
-            the Inbox. Empty a field to forget the folder.
+            New prompts from a folder go to its project, whatever the two are called, and several folders can go to the
+            same one. A folder that is not listed goes to the project that has its name, or to the Inbox. To link more of
+            them, open a project and click "AI projects", under its name.
           </p>
         </details>
       )}

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- "AI projects", under the name of a project: choose which projects of your AI tools (the folders Claude Code, Codex and Gemini CLI work in) send their prompts there, as many as you like, whatever they are called. The prompts of those projects that are waiting in the Inbox can move there at the same time, and Undo is offered. ([#14](https://github.com/MariusMez/promptolog/issues/14))
+
+### Changed
+
+- The name of a project is only a label: its links to the projects of your AI tools are kept in its own folder, in `_links.json`, and follow it when it is renamed, even outside the app, merged, deleted or restored. The choices made with an earlier version are taken up at the first start.
+- In Settings, Sources, the project of each folder is chosen from a list.
+
+### Fixed
+
+- Renaming a project no longer sends to the Inbox what "Keep importing" brings from its folders.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

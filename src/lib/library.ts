@@ -6,6 +6,7 @@
  *     <Project name>/             one folder per project
  *       2026-11-11 1524 first words of the prompt.txt
  *       _promptolog.json          created / used dates, the "imported" and "pinned" marks, the tags and the origin, keyed by file name
+ *       _links.json               the projects of the AI tools whose prompts go here, by folder; only where there are some
  *     _tags.json                  the tags of the library: an id, a label and a colour each
  *     _trash/                     deleted prompts and projects, emptied folders of merged projects: kept until you empty it
  *
@@ -15,12 +16,14 @@
 import { joinPath, type FsAdapter } from "./fs/types";
 import { parseTags, type Tag } from "./tags";
 import { cleanProjectName, fold, isProvisionalName, slugOf, stamp, stampOf, uniqueName } from "./text";
-import { INBOX, type Library, type Prompt } from "./types";
+import { INBOX, type Library, type Links, type Prompt } from "./types";
 
 export const META_FILE = "_promptolog.json";
 export const TRASH_DIR = "_trash";
 /** In the root, next to the project folders: the scan only takes folders there. */
 export const TAGS_FILE = "_tags.json";
+/** In the folder of a project, so that it follows the project wherever its folder goes, under any name. */
+export const LINKS_FILE = "_links.json";
 
 const PROMPT_FILE = /\.(txt|md)$/i;
 const isHidden = (name: string) => name.startsWith(".") || name.startsWith("_");
@@ -161,6 +164,61 @@ export async function deleteTag(fs: FsAdapter, root: string, id: string): Promis
   return tags;
 }
 
+/* ---------- links to the projects of the AI tools ---------- */
+
+/** The folders of the AI tools whose prompts go to the project in `dir`. */
+async function linksIn(fs: FsAdapter, dir: string): Promise<string[]> {
+  try {
+    const { links } = JSON.parse(await fs.readTextFile(joinPath(dir, LINKS_FILE)));
+    return Array.isArray(links) ? links.filter((link) => typeof link === "string" && link !== "") : [];
+  } catch {
+    return []; // most projects have no such file
+  }
+}
+
+const writeLinks = (fs: FsAdapter, dir: string, links: string[]) =>
+  fs.writeTextFile(joinPath(dir, LINKS_FILE), JSON.stringify({ version: 1, links: [...new Set(links)].sort() }, null, 2) + "\n");
+
+/** Every link of the library. When a folder copied by hand makes two projects claim the same one, the Inbox gives way. */
+export async function readLinks(fs: FsAdapter, root: string): Promise<Links> {
+  const links: Links = {};
+  const projects = (await projectNames(fs, root)).filter((name) => !isHidden(name)).sort(byProject);
+  for (const project of [...projects.filter((name) => name !== INBOX), INBOX]) {
+    for (const link of await linksIn(fs, joinPath(root, project))) links[link] ??= project;
+  }
+  return links;
+}
+
+/**
+ * Say which project takes the prompts of these folders, instead of the one that did; null for none in particular.
+ * A project that does not exist yet is created. Only the files that change are written.
+ */
+export async function linkFolders(fs: FsAdapter, root: string, changes: Record<string, string | null>): Promise<Links> {
+  const projects = (await projectNames(fs, root)).filter((name) => !isHidden(name));
+  const wanted = new Map<string, string | null>();
+  for (const [link, name] of Object.entries(changes)) {
+    if (name === null) {
+      wanted.set(link, null);
+      continue;
+    }
+    const clean = cleanProjectName(name) || INBOX;
+    const project = projects.find((other) => fold(other) === fold(clean)) ?? clean;
+    if (!projects.includes(project)) {
+      await fs.mkdir(joinPath(root, project));
+      projects.push(project);
+    }
+    wanted.set(link, project);
+  }
+  for (const project of projects) {
+    const dir = joinPath(root, project);
+    const were = await linksIn(fs, dir);
+    const kept = were.filter((link) => !wanted.has(link) || wanted.get(link) === project);
+    const added = [...wanted].filter(([link, to]) => to === project && !were.includes(link)).map(([link]) => link);
+    if (added.length > 0 || kept.length < were.length) await writeLinks(fs, dir, [...kept, ...added]);
+  }
+  return readLinks(fs, root);
+}
+
 /* ---------- reading ---------- */
 
 /** Run `task` over `items`, at most `limit` at a time (keeps open-file count low). */
@@ -189,7 +247,7 @@ export async function ensureLibrary(fs: FsAdapter, root: string): Promise<void> 
 export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[] = []): Promise<Library> {
   await ensureLibrary(fs, root);
   const uids = new Map(previous.map((p) => [p.id, p.uid]));
-  const [top, tags] = await Promise.all([fs.readDir(root), readTags(fs, root)]);
+  const [top, tags, links] = await Promise.all([fs.readDir(root), readTags(fs, root), readLinks(fs, root)]);
   const projects = top
     .filter((e) => e.isDirectory && !isHidden(e.name))
     .map((e) => e.name)
@@ -235,7 +293,7 @@ export async function scanLibrary(fs: FsAdapter, root: string, previous: Prompt[
     }
   });
 
-  return { projects, prompts: read.filter((p): p is Prompt => p !== null), tags };
+  return { projects, prompts: read.filter((p): p is Prompt => p !== null), tags, links };
 }
 
 /* ---------- writing ---------- */
@@ -341,23 +399,41 @@ export async function setPinned(fs: FsAdapter, root: string, prompt: Prompt, pin
   return { ...prompt, pinned };
 }
 
-export async function movePrompt(fs: FsAdapter, root: string, prompt: Prompt, toProject: string): Promise<Prompt> {
-  if (toProject === prompt.project) return prompt;
-  const from = joinPath(root, prompt.project);
+export const movePrompt = async (fs: FsAdapter, root: string, prompt: Prompt, toProject: string): Promise<Prompt> =>
+  (await movePrompts(fs, root, [prompt], toProject))[0];
+
+/** Move prompts, from any projects, to one: the folder that takes them is listed once, and each sidecar written once. */
+export async function movePrompts(fs: FsAdapter, root: string, prompts: Prompt[], toProject: string): Promise<Prompt[]> {
+  if (prompts.every((prompt) => prompt.project === toProject)) return prompts;
   const to = joinPath(root, toProject);
   await fs.mkdir(to);
-  const fileName = uniqueName(
-    prompt.fileName,
-    (await fs.readDir(to)).map((e) => e.name),
-  );
-  await fs.rename(joinPath(from, prompt.fileName), joinPath(to, fileName));
-  await updateMeta(fs, from, (meta) => {
-    delete meta[key(prompt.fileName)];
-  });
-  await updateMeta(fs, to, (meta) => {
-    meta[key(fileName)] = entryOf(prompt);
-  });
-  return { ...prompt, project: toProject, fileName, id: `${toProject}/${fileName}` };
+  const taken = (await fs.readDir(to)).map((e) => e.name);
+  // As in `mergeProject`: the whole list is only gone through for a name that is taken.
+  const folded = new Set(taken.map((name) => fold(key(name))));
+  const moved = new Map<Prompt, Prompt>();
+  try {
+    for (const prompt of prompts) {
+      if (prompt.project === toProject) continue;
+      const fileName = folded.has(fold(key(prompt.fileName))) ? uniqueName(prompt.fileName, taken) : prompt.fileName;
+      await fs.rename(joinPath(root, prompt.project, prompt.fileName), joinPath(to, fileName));
+      taken.push(fileName);
+      folded.add(fold(key(fileName)));
+      moved.set(prompt, { ...prompt, project: toProject, fileName, id: `${toProject}/${fileName}` });
+    }
+  } finally {
+    // Also when a file could not be moved: those that were keep their dates.
+    for (const from of new Set([...moved.keys()].map((prompt) => prompt.project))) {
+      await updateMeta(fs, joinPath(root, from), (meta) => {
+        for (const prompt of moved.keys()) if (prompt.project === from) delete meta[key(prompt.fileName)];
+      });
+    }
+    if (moved.size > 0) {
+      await updateMeta(fs, to, (meta) => {
+        for (const prompt of moved.values()) meta[key(prompt.fileName)] = entryOf(prompt);
+      });
+    }
+  }
+  return prompts.map((prompt) => moved.get(prompt) ?? prompt);
 }
 
 export interface TrashedPrompt {
@@ -470,7 +546,11 @@ async function folderToTrash(fs: FsAdapter, root: string, project: string): Prom
 /** Undo `trashProject`. Returns the project's name: a new one if another project took the old one meanwhile. */
 export async function restoreProject(fs: FsAdapter, root: string, trashed: TrashedProject): Promise<string> {
   const name = uniqueName(trashed.project, await projectNames(fs, root), true);
+  const taken = await readLinks(fs, root);
   await fs.rename(joinPath(root, trashed.trashPath), joinPath(root, name));
+  // A folder of an AI tool given to another project meanwhile stays with it.
+  const links = await linksIn(fs, joinPath(root, name));
+  if (links.some((link) => link in taken)) await writeLinks(fs, joinPath(root, name), links.filter((link) => !(link in taken)));
   const back = new Set(sourceIdsOf(await readSidecar(fs, joinPath(root, name))));
   if (back.size > 0) {
     await updateMeta(fs, joinPath(root, INBOX), (_meta, sidecar) => {
@@ -499,7 +579,8 @@ export interface MergedProject {
 /**
  * Merge a project into another: everything the scan can see in its folder moves to the folder of `into`,
  * the prompts with their dates and their origin, under another name when theirs is taken there.
- * What it remembered as deleted goes along, so that the next import still leaves it out.
+ * What it remembered as deleted goes along, so that the next import still leaves it out, and so do its links:
+ * what is typed later in the projects of the AI tools it stood for goes to `into`.
  * The emptied folder then goes to `_trash/` with its sidecar: `unmergeProject` starts from it.
  */
 export async function mergeProject(fs: FsAdapter, root: string, project: string, into: string): Promise<MergedProject> {
@@ -535,6 +616,8 @@ export async function mergeProject(fs: FsAdapter, root: string, project: string,
       });
     }
   }
+  const links = await linksIn(fs, from);
+  if (links.length > 0) await writeLinks(fs, to, [...(await linksIn(fs, to)), ...links]);
   return { project, into, trashPath: await folderToTrash(fs, root, project), moved };
 }
 
@@ -574,6 +657,13 @@ export async function unmergeProject(
         Object.assign(meta, entries);
       });
     }
+  }
+  // Its links come back too, but for those given to a third project since.
+  const links = await linksIn(fs, to);
+  if (links.length > 0) {
+    const held = await linksIn(fs, from);
+    await writeLinks(fs, to, links.filter((link) => held.includes(link)));
+    await writeLinks(fs, from, held.filter((link) => !links.includes(link)));
   }
   return { project, moved };
 }

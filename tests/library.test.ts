@@ -9,9 +9,13 @@ import {
   finalizeName,
   importPrompts,
   knownSources,
+  linkFolders,
+  LINKS_FILE,
   mergeProject,
   META_FILE,
   movePrompt,
+  movePrompts,
+  readLinks,
   readTags,
   renameProject,
   restoreProject,
@@ -43,7 +47,7 @@ describe("library on disk", () => {
 
   it("creates the root and the Inbox on first scan", async () => {
     const lib = await scanLibrary(fs, ROOT);
-    expect(lib).toEqual({ projects: [INBOX], prompts: [], tags: [] });
+    expect(lib).toEqual({ projects: [INBOX], prompts: [], tags: [], links: {} });
     expect(await fs.exists(`${ROOT}/${INBOX}`)).toBe(true);
   });
 
@@ -146,7 +150,7 @@ describe("library on disk", () => {
 
     const trashed = await trashProject(fs, ROOT, "Site web");
     expect(trashed).toEqual({ project: "Site web", trashPath: "_trash/Site web" });
-    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [], tags: [] });
+    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [], tags: [], links: {} });
     expect(await fs.readTextFile(`${ROOT}/_trash/Site web/${p.fileName}`)).toBe("Un prompt");
 
     expect(await restoreProject(fs, ROOT, trashed)).toBe("Site web");
@@ -328,7 +332,7 @@ describe("library on disk", () => {
     expect(await readTags(fs, ROOT)).toEqual([]); // no file yet
     await writeTags(fs, ROOT, [BUG, IDEA]);
     expect(JSON.parse(await fs.readTextFile(`${ROOT}/${TAGS_FILE}`))).toEqual({ version: 1, tags: [BUG, IDEA] });
-    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [], tags: [BUG, IDEA] });
+    expect(await scanLibrary(fs, ROOT)).toEqual({ projects: [INBOX], prompts: [], tags: [BUG, IDEA], links: {} });
     await fs.writeTextFile(`${ROOT}/${TAGS_FILE}`, "not json");
     expect((await scanLibrary(fs, ROOT)).tags).toEqual([]);
   });
@@ -502,6 +506,72 @@ describe("library on disk", () => {
       });
       expect(await knownSources(fs, ROOT)).toEqual(new Set([kept.sourceId, deleted.sourceId]));
       expect((await scanLibrary(fs, ROOT)).prompts.map((p) => [p.project, p.sourceId])).toEqual([["Facturo", kept.sourceId]]);
+    });
+  });
+
+  it("moves many prompts at once with their state, under another name when theirs is taken", async () => {
+    const there = await createPrompt(fs, ROOT, "Facturo", "Un prompt", { created: at, named: true });
+    const same = await setUsed(fs, ROOT, await createPrompt(fs, ROOT, INBOX, "Un prompt", { created: at, named: true }), at.toISOString());
+    const other = await createPrompt(fs, ROOT, "Serveurs", "Un autre", { created: at, named: true, tags: ["tbug"] });
+    const moved = await movePrompts(fs, ROOT, [same, there, other], "Facturo");
+    expect(moved.map((p) => [p.uid, p.id])).toEqual([
+      [same.uid, "Facturo/2026-11-11 1524 un prompt (2).txt"],
+      [there.uid, there.id],
+      [other.uid, `Facturo/${other.fileName}`],
+    ]);
+    expect(await meta(INBOX)).toEqual({});
+    expect(await meta("Serveurs")).toEqual({});
+    const lib = await scanLibrary(fs, ROOT, moved);
+    expect(lib.prompts.map((p) => [p.uid, p.project, p.usedAt, p.tags]).sort()).toEqual(
+      [[same.uid, "Facturo", at.toISOString(), []], [there.uid, "Facturo", null, []], [other.uid, "Facturo", null, ["tbug"]]].sort(),
+    );
+  });
+
+  describe("links to the projects of the AI tools", () => {
+    const API = "/Users/me/dev/recettes-api";
+    const FRONT = "/Users/me/dev/front";
+    beforeEach(async () => {
+      await createProject(fs, ROOT, "Recettes");
+      await createProject(fs, ROOT, "Serveurs");
+      await linkFolders(fs, ROOT, { [API]: "Recettes", [FRONT]: "recettes" }); // several for one project, whatever the case
+    });
+
+    it("are in the folder of the project, which stays free of anything else", async () => {
+      expect(await readLinks(fs, ROOT)).toEqual({ [API]: "Recettes", [FRONT]: "Recettes" });
+      expect(JSON.parse(await fs.readTextFile(`${ROOT}/Recettes/${LINKS_FILE}`))).toEqual({ version: 1, links: [FRONT, API] });
+      expect(await fs.exists(`${ROOT}/Serveurs/${LINKS_FILE}`)).toBe(false);
+      expect(await scanLibrary(fs, ROOT)).toMatchObject({ projects: [INBOX, "Recettes", "Serveurs"], prompts: [], links: { [API]: "Recettes", [FRONT]: "Recettes" } });
+    });
+
+    it("follow the project when it is renamed, in the app or by hand", async () => {
+      await renameProject(fs, ROOT, "Recettes", "Cuisine");
+      expect(await readLinks(fs, ROOT)).toEqual({ [API]: "Cuisine", [FRONT]: "Cuisine" });
+      await fs.rename(`${ROOT}/Cuisine`, `${ROOT}/Un tout autre nom`);
+      expect((await scanLibrary(fs, ROOT)).links).toEqual({ [API]: "Un tout autre nom", [FRONT]: "Un tout autre nom" });
+    });
+
+    it("go to one project at a time, to the Inbox, to a new project, or to none", async () => {
+      expect(await linkFolders(fs, ROOT, { [API]: "Serveurs" })).toEqual({ [API]: "Serveurs", [FRONT]: "Recettes" });
+      expect(await linkFolders(fs, ROOT, { [API]: INBOX, [FRONT]: "Nouveau" })).toEqual({ [API]: INBOX, [FRONT]: "Nouveau" });
+      expect((await scanLibrary(fs, ROOT)).projects).toEqual([INBOX, "Nouveau", "Recettes", "Serveurs"]);
+      expect(await linkFolders(fs, ROOT, { [API]: null, [FRONT]: null })).toEqual({});
+    });
+
+    it("go with a merged project, and come back with it but for one given away since", async () => {
+      await linkFolders(fs, ROOT, { "/Users/me/dev/infra": "Serveurs" });
+      const merged = await mergeProject(fs, ROOT, "Recettes", "Serveurs");
+      expect(await readLinks(fs, ROOT)).toEqual({ [API]: "Serveurs", [FRONT]: "Serveurs", "/Users/me/dev/infra": "Serveurs" });
+      await linkFolders(fs, ROOT, { [FRONT]: INBOX });
+      await unmergeProject(fs, ROOT, merged);
+      expect(await readLinks(fs, ROOT)).toEqual({ [API]: "Recettes", [FRONT]: INBOX, "/Users/me/dev/infra": "Serveurs" });
+    });
+
+    it("leave with a deleted project, and come back with it but for one given away since", async () => {
+      const trashed = await trashProject(fs, ROOT, "Recettes");
+      expect(await readLinks(fs, ROOT)).toEqual({});
+      await linkFolders(fs, ROOT, { [FRONT]: "Serveurs" });
+      await restoreProject(fs, ROOT, trashed);
+      expect(await readLinks(fs, ROOT)).toEqual({ [API]: "Recettes", [FRONT]: "Serveurs" });
     });
   });
 
