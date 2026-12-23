@@ -3,7 +3,7 @@ import type { Tag } from "../tags";
 import { INBOX } from "../types";
 import { createMemoryFs } from "./memoryFs";
 
-/** The home folder of the browser preview, with the history of a Claude Code that never ran. */
+/** The home folder of the browser preview, with the history of a Claude Code and a Claude application that never ran. */
 export const DEMO_HOME = "/home/demo";
 
 /**
@@ -100,5 +100,27 @@ export async function createDemoFs() {
       )
       .join("\n") + "\n",
   );
+
+  // And a session of the Claude application, with a message of one of its projects: see lib/sources/claudeDesktop.ts.
+  const at = (daysAgo: number) => new Date(now - daysAgo * day).toISOString();
+  const said = (daysAgo: number, content: string, more = {}) => ({
+    type: "user",
+    entrypoint: "claude-desktop",
+    cwd: `${DEMO_HOME}/dev/boutique`,
+    uuid: `demo-${daysAgo}`,
+    timestamp: at(daysAgo),
+    message: { role: "user", content },
+    ...more,
+  });
+  const session = [
+    said(2.2, "Prépare la page produit de la boutique : photos à gauche, prix et bouton d'achat à droite."),
+    said(
+      1.1,
+      `<wake reason="mention"><project id="chan_demo"><message from="human" trust="principal" id="cmsg_demo" sent-at="${at(1.2)}">Ajoute les frais de port selon le pays, et offre-les dès 60 € d&#39;achat.</message></project></wake>`,
+      { textNotTyped: true },
+    ),
+  ];
+  await fs.mkdir(`${DEMO_HOME}/.claude/projects/-home-demo-dev-boutique`);
+  await fs.writeTextFile(`${DEMO_HOME}/.claude/projects/-home-demo-dev-boutique/demo.jsonl`, session.map((line) => JSON.stringify(line)).join("\n") + "\n");
   return fs;
 }

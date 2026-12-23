@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createMemoryFs } from "../src/lib/fs/memoryFs";
 import { claudeCode, fullText, parseHistoryLine } from "../src/lib/sources/claudeCode";
+import { claudeDesktop, parseSessionLine } from "../src/lib/sources/claudeDesktop";
 import { codex, parseRolloutLine } from "../src/lib/sources/codex";
 import { geminiCli, parseLogs } from "../src/lib/sources/geminiCli";
 import { adopted, folderName, isExcluded, projectFor, projectNamed, repositoryOf, shortPath, toolFolders } from "../src/lib/sources/folders";
@@ -88,6 +89,71 @@ describe("Claude Code history", () => {
     await expect(claudeCode.read(fs, HOME)).rejects.toThrow(FormatError);
     await fs.writeTextFile(`${HOME}/.claude/history.jsonl`, "");
     expect(await claudeCode.read(fs, HOME)).toEqual({ prompts: [], unreadable: 0 }); // empty is not broken
+  });
+});
+
+describe("sessions of the Claude application", () => {
+  const DIR = `${HOME}/.claude/projects/-Users-me-dev-facturo`;
+  const ALL = [
+    ["2026-12-01T09:00:00.100Z", "Ajoute les avoirs à l'export comptable."],
+    ["2026-12-01T09:01:00.000Z", "Le total de cette capture est faux : corrige l'arrondi."],
+    ["2026-12-01T09:06:00.000Z", "Pense aussi aux avoirs partiels, avec leur propre ligne."],
+    ["2026-11-29T08:00:00.000Z", "L'export doit garder les montants < 0 & la TVA.\nSans les arrondir."],
+    ["2026-12-01T09:39:00.000Z", "Documente l'export dans le README :\n  - les colonnes\n  - les avoirs"],
+  ];
+  const shown = (prompts: SourcePrompt[]) => prompts.map((p) => [new Date(p.date).toISOString(), p.text]);
+  let clock: number;
+  let fs: ReturnType<typeof createMemoryFs>;
+  beforeEach(async () => {
+    clock = 1000;
+    fs = createMemoryFs(() => clock);
+    await fs.mkdir(`${DIR}/0482aaaa/subagents`);
+    await fs.writeTextFile(`${DIR}/0482aaaa.jsonl`, fixture("claude-desktop-session.jsonl"));
+    await fs.writeTextFile(`${DIR}/0999bbbb.jsonl`, fixture("claude-terminal-session.jsonl"));
+    await fs.writeTextFile(`${DIR}/0482aaaa/subagents/agent-1.jsonl`, fixture("claude-desktop-session.jsonl"));
+  });
+
+  it("reads what was typed there and in its projects, and nothing that Claude, a tool or someone else wrote", async () => {
+    const { prompts, unreadable, notes } = await claudeDesktop.read(fs, HOME);
+    expect(shown(prompts)).toEqual(ALL);
+    expect(new Set(prompts.map((p) => p.cwd))).toEqual(new Set(["/Users/me/dev/facturo"]));
+    expect(prompts.map((p) => p.sourceId).slice(2, 4)).toEqual(["claude-desktop:00000000-0000-4000-8000-000000000009", "claude-desktop:cmsg_01"]);
+    expect(unreadable).toBe(0); // a line cut short is passed over
+    expect(notes).toEqual([expect.stringMatching(/only the messages handed to a session/)]);
+  });
+
+  it("leaves the sessions of the terminal at their first lines", async () => {
+    const whole: string[] = [];
+    const watched = { ...fs, readTextFile: (path: string) => (whole.push(path), fs.readTextFile(path)) };
+    await claudeDesktop.read({ ...watched, readLines: fs.readLines }, HOME);
+    expect(whole).toEqual([`${DIR}/0482aaaa.jsonl`]);
+    await fs.remove(`${DIR}/0482aaaa.jsonl`);
+    expect(await claudeDesktop.read(fs, HOME)).toEqual({ prompts: [], unreadable: 0, notes: ["No session on this computer was started from the Claude application."] });
+  });
+
+  it("goes by when a message of a project was handed over, not by when it was sent", async () => {
+    const since = Date.parse("2026-12-01T09:20:00Z");
+    const { prompts } = await claudeDesktop.read(fs, HOME, { since, modifiedSince: 500 });
+    expect(shown(prompts)).toEqual(ALL.slice(3)); // the first of them was sent two days before
+    expect((await claudeDesktop.read(fs, HOME, { since, modifiedSince: 1000 })).prompts).toEqual([]);
+  });
+
+  it("says so when no session tells where it was started from, but not for one that has just started", async () => {
+    await fs.remove(`${DIR}/0482aaaa.jsonl`);
+    await fs.remove(`${DIR}/0999bbbb.jsonl`);
+    await fs.writeTextFile(`${DIR}/new.jsonl`, '{"type":"mode"}\n');
+    expect((await claudeDesktop.read(fs, HOME)).prompts).toEqual([]);
+    await fs.writeTextFile(`${DIR}/other.jsonl`, '{"type":"user","from":"desktop"}\n'.repeat(60));
+    await expect(claudeDesktop.read(fs, HOME)).rejects.toThrow(FormatError);
+  });
+
+  it("understands one line of a session at a time", () => {
+    const line = (more: object) => JSON.stringify({ type: "user", uuid: "u1", timestamp: "2026-12-01T09:00:00Z", message: { role: "user", content: "Un prompt" }, ...more });
+    expect(parseSessionLine(line({}))).toEqual({ at: Date.parse("2026-12-01T09:00:00Z"), typed: [{ id: "u1", date: Date.parse("2026-12-01T09:00:00Z"), text: "Un prompt" }] });
+    expect(parseSessionLine(line({ entrypoint: "cli" }))).toBeNull(); // continued in the terminal
+    expect(parseSessionLine(line({ timestamp: "hier" }))).toBeNull();
+    expect(parseSessionLine(line({ textNotTyped: true }))?.typed).toEqual([]); // not typed, and in no wrapper known
+    expect(parseSessionLine(line({ message: { role: "user", content: 'Que veut dire "toolUseResult": ici ?' } }))?.typed).toHaveLength(1);
   });
 });
 

@@ -1,10 +1,11 @@
 /** The tools whose prompts can be brought in, in the order Settings lists them. */
 import { claudeCode } from "./claudeCode";
+import { claudeDesktop } from "./claudeDesktop";
 import { codex } from "./codex";
 import { geminiCli } from "./geminiCli";
 import type { SourceId, SourceReader } from "./types";
 
-export const SOURCES: SourceReader[] = [claudeCode, codex, geminiCli];
+export const SOURCES: SourceReader[] = [claudeCode, claudeDesktop, codex, geminiCli];
 
 export const readerOf = (id: SourceId) => SOURCES.find((reader) => reader.id === id)!;
 

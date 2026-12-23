@@ -8,7 +8,7 @@
  */
 import type { FsAdapter } from "../fs/types";
 
-export const SOURCE_IDS = ["claude-code", "codex", "gemini-cli"] as const;
+export const SOURCE_IDS = ["claude-code", "claude-desktop", "codex", "gemini-cli"] as const;
 export type SourceId = (typeof SOURCE_IDS)[number];
 
 export interface SourcePrompt {

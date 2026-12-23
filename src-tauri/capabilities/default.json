@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the Promptolog window may do: read and write prompt files inside the home folder, open the folder picker, write to the clipboard, show an icon with a menu in the menu bar, make the application light or dark, look for a new version of itself in its releases on GitHub, install it and start again, talk to a local Ollama server (optional), and read, without ever writing there, the prompt history that Claude Code, Codex and Gemini CLI keep in their own folders.",
+  "description": "What the Promptolog window may do: read and write prompt files inside the home folder, open the folder picker, write to the clipboard, show an icon with a menu in the menu bar, make the application light or dark, look for a new version of itself in its releases on GitHub, install it and start again, talk to a local Ollama server (optional), and read, without ever writing there, the prompt history that Claude Code, the Claude application, Codex and Gemini CLI keep in their own folders.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -22,6 +22,8 @@
       "identifier": "fs:allow-read-dir",
       "allow": [
         { "path": "$HOME/.claude/paste-cache" },
+        { "path": "$HOME/.claude/projects" },
+        { "path": "$HOME/.claude/projects/*" },
         { "path": "$HOME/.codex/sessions" },
         { "path": "$HOME/.codex/sessions/**" },
         { "path": "$HOME/.gemini/tmp" }
@@ -32,6 +34,7 @@
       "allow": [
         { "path": "$HOME/.claude/history.jsonl" },
         { "path": "$HOME/.claude/paste-cache/*" },
+        { "path": "$HOME/.claude/projects/*/*.jsonl" },
         { "path": "$HOME/.codex/history.jsonl" },
         { "path": "$HOME/.codex/sessions/**" },
         { "path": "$HOME/.gemini/projects.json" },
@@ -43,6 +46,7 @@
       "identifier": "fs:allow-read-text-file-lines",
       "allow": [
         { "path": "$HOME/.claude/history.jsonl" },
+        { "path": "$HOME/.claude/projects/*/*.jsonl" },
         { "path": "$HOME/.codex/history.jsonl" },
         { "path": "$HOME/.codex/sessions/**" }
       ]
@@ -54,6 +58,7 @@
       "identifier": "fs:allow-exists",
       "allow": [
         { "path": "$HOME/.claude/history.jsonl" },
+        { "path": "$HOME/.claude/projects" },
         { "path": "$HOME/.codex/history.jsonl" },
         { "path": "$HOME/.codex/sessions" },
         { "path": "$HOME/.gemini/tmp" }
@@ -63,6 +68,7 @@
       "identifier": "fs:allow-stat",
       "allow": [
         { "path": "$HOME/.claude/history.jsonl" },
+        { "path": "$HOME/.claude/projects/*/*.jsonl" },
         { "path": "$HOME/.codex/history.jsonl" },
         { "path": "$HOME/.codex/sessions/**" },
         { "path": "$HOME/.gemini/tmp/*/logs.json" }

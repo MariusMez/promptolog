@@ -20,7 +20,7 @@ const day = (date: number) => new Date(date).toLocaleDateString(undefined, { day
 
 /**
  * Which projects of the AI tools send their prompts to a project: as many as wanted, whatever they are called.
- * For Claude Code, Codex and Gemini CLI, a project is the folder they work in. Nothing changes before "Save".
+ * For Claude Code, the application of Claude, Codex and Gemini CLI, a project is the folder they work in. Nothing changes before "Save".
  */
 export function LinksDialog({ lib, project, sources, onSave, onClose }: Props) {
   const [found, setFound] = useState<ToolFolder[] | null>(null);

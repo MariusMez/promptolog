@@ -40,6 +40,10 @@ const INJECTED = new RegExp(
       "bash-stdout",
       "bash-stderr",
       "task-notification",
+      // The projects of the Claude application
+      "wake",
+      "relay",
+      "agent-message",
     ].join("|") +
     ")[\\s>]",
 );

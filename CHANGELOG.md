@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - "AI projects", under the name of a project: choose which projects of your AI tools (the folders Claude Code, Codex and Gemini CLI work in) send their prompts there, as many as you like, whatever they are called. The prompts of those projects that are waiting in the Inbox can move there at the same time, and Undo is offered. ([#14](https://github.com/MariusMez/promptolog/issues/14))
+- Import of the prompts typed in the desktop application of Claude, "Claude desktop" in Settings, Sources: those of its Code sessions, and those written in its projects and handed to a session on this computer. The sessions started in a terminal are left at their first lines. ([#7](https://github.com/MariusMez/promptolog/issues/7))
 
 ### Changed
 

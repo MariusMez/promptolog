@@ -1,0 +1,2 @@
+{"type":"mode","mode":"normal","sessionId":"x"}
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"Typed in the terminal: the history of Claude Code has it."},"uuid":"00000000-0000-4000-8000-000000000020","timestamp":"2026-12-01T10:00:00.000Z","userType":"external","entrypoint":"cli","cwd":"/Users/me/dev/facturo","sessionId":"0482aaaa-1d84-424a-b72c-000000000001","version":"2.1.355","origin":{"kind":"human"},"promptSource":"sdk"}
