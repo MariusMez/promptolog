@@ -53,7 +53,7 @@ In RustRover, open the project folder; the Rust crate is in `src-tauri/`.
 ## Release a version
 
 1. Set the new version number in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (the three must agree; `package-lock.json` and `src-tauri/Cargo.lock` repeat it), and in `CHANGELOG.md` move what is under "Unreleased" to a section for the version, with its date and its link at the bottom of the file ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)). Commit.
-2. Tag that commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Tag that commit and push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
 
 Once, before the first release that updates itself: make the key that signs the updates, with `npm run tauri signer generate -- -w ~/.tauri/promptolog.key`. Put the content of `~/.tauri/promptolog.key.pub` in `plugins.updater.pubkey` of `src-tauri/tauri.conf.json`, and the content of `~/.tauri/promptolog.key` in the secret `TAURI_SIGNING_PRIVATE_KEY` of the repository (`gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/promptolog.key`), with its password, if it has one, in `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep that file: an installed app only accepts an update signed with it, so a lost key means that every user has to download the next version by hand.
 

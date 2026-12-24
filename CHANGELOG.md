@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 
 - "AI projects", under the name of a project: choose which projects of your AI tools (the folders Claude Code, Codex and Gemini CLI work in) send their prompts there, as many as you like, whatever they are called. The prompts of those projects that are waiting in the Inbox can move there at the same time, and Undo is offered. ([#14](https://github.com/MariusMez/promptolog/issues/14))
@@ -58,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A menu bar icon and a global shortcut to capture a prompt.
 - Installers for macOS, Windows and Linux.
 
-[unreleased]: https://github.com/MariusMez/promptolog/compare/v0.2.0...HEAD
+[unreleased]: https://github.com/MariusMez/promptolog/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/MariusMez/promptolog/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MariusMez/promptolog/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MariusMez/promptolog/releases/tag/v0.1.0
