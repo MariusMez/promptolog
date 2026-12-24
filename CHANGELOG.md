@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The name of a project is only a label: its links to the projects of your AI tools are kept in its own folder, in `_links.json`, and follow it when it is renamed, even outside the app, merged, deleted or restored. The choices made with an earlier version are taken up at the first start.
 - In Settings, Sources, the project of each folder is chosen from a list.
 - The check that leaves keys and passwords out of an import knows two more shapes: keys that start with `sk_`, and a password given in a sentence ("the password of the server: …").
+- Update Vite to 8.4.4, TypeScript to 7.0, CodeMirror, and the Rust packages Tauri is built on. One of them, `cookie`, had a [security alert](https://github.com/advisories/GHSA-8wcq-xq25-7fhm).
 
 ### Fixed
 
