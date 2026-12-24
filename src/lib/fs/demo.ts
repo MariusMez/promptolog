@@ -122,5 +122,14 @@ export async function createDemoFs() {
   ];
   await fs.mkdir(`${DEMO_HOME}/.claude/projects/-home-demo-dev-boutique`);
   await fs.writeTextFile(`${DEMO_HOME}/.claude/projects/-home-demo-dev-boutique/demo.jsonl`, session.map((line) => JSON.stringify(line)).join("\n") + "\n");
+
+  // And one of Cowork, in the same application, which keeps the folder the user chose in a file of its own.
+  const cowork = `${DEMO_HOME}/Library/Application Support/Claude/local-agent-mode-sessions/demo/demo/local_demo`;
+  await fs.mkdir(`${cowork}/.claude/projects/-sessions-demo`);
+  await fs.writeTextFile(`${cowork}.json`, JSON.stringify({ userSelectedFolders: [`${DEMO_HOME}/Documents/Photos de famille`] }));
+  await fs.writeTextFile(
+    `${cowork}/.claude/projects/-sessions-demo/demo.jsonl`,
+    JSON.stringify(said(3.4, "Trie les photos de ce dossier par année, et mets à part celles qui sont floues.", { entrypoint: "local-agent", cwd: "/sessions/demo" })) + "\n",
+  );
   return fs;
 }

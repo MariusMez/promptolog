@@ -24,6 +24,8 @@
         { "path": "$HOME/.claude/paste-cache" },
         { "path": "$HOME/.claude/projects" },
         { "path": "$HOME/.claude/projects/*" },
+        { "path": "$HOME/Library/Application Support/Claude/local-agent-mode-sessions/*/*/local_*/.claude/projects" },
+        { "path": "$HOME/Library/Application Support/Claude/local-agent-mode-sessions/*/*/local_*/.claude/projects/*" },
         { "path": "$HOME/.codex/sessions" },
         { "path": "$HOME/.codex/sessions/**" },
         { "path": "$HOME/.gemini/tmp" }
@@ -35,6 +37,7 @@
         { "path": "$HOME/.claude/history.jsonl" },
         { "path": "$HOME/.claude/paste-cache/*" },
         { "path": "$HOME/.claude/projects/*/*.jsonl" },
+        { "path": "$HOME/Library/Application Support/Claude/local-agent-mode-sessions/*/*/local_*/.claude/projects/*/*.jsonl" },
         { "path": "$HOME/.codex/history.jsonl" },
         { "path": "$HOME/.codex/sessions/**" },
         { "path": "$HOME/.gemini/projects.json" },
@@ -47,13 +50,20 @@
       "allow": [
         { "path": "$HOME/.claude/history.jsonl" },
         { "path": "$HOME/.claude/projects/*/*.jsonl" },
+        { "path": "$HOME/Library/Application Support/Claude/local-agent-mode-sessions/*/*/local_*/.claude/projects/*/*.jsonl" },
         { "path": "$HOME/.codex/history.jsonl" },
         { "path": "$HOME/.codex/sessions/**" }
       ]
     },
     "fs:allow-read-text-file-lines-next",
-    "fs:allow-write-text-file",
-    "fs:allow-mkdir",
+    {
+      "identifier": "fs:allow-write-text-file",
+      "deny": [{ "path": "$HOME/Library/Application Support/Claude/**" }]
+    },
+    {
+      "identifier": "fs:allow-mkdir",
+      "deny": [{ "path": "$HOME/Library/Application Support/Claude/**" }]
+    },
     {
       "identifier": "fs:allow-exists",
       "allow": [
@@ -69,13 +79,20 @@
       "allow": [
         { "path": "$HOME/.claude/history.jsonl" },
         { "path": "$HOME/.claude/projects/*/*.jsonl" },
+        { "path": "$HOME/Library/Application Support/Claude/local-agent-mode-sessions/*/*/local_*/.claude/projects/*/*.jsonl" },
         { "path": "$HOME/.codex/history.jsonl" },
         { "path": "$HOME/.codex/sessions/**" },
         { "path": "$HOME/.gemini/tmp/*/logs.json" }
       ]
     },
-    "fs:allow-rename",
-    "fs:allow-remove",
+    {
+      "identifier": "fs:allow-rename",
+      "deny": [{ "path": "$HOME/Library/Application Support/Claude/**" }]
+    },
+    {
+      "identifier": "fs:allow-remove",
+      "deny": [{ "path": "$HOME/Library/Application Support/Claude/**" }]
+    },
     {
       "identifier": "http:default",
       "allow": [{ "url": "http://127.0.0.1:11434/*" }, { "url": "http://localhost:11434/*" }]

@@ -147,6 +147,49 @@ describe("sessions of the Claude application", () => {
     await expect(claudeDesktop.read(fs, HOME)).rejects.toThrow(FormatError);
   });
 
+  describe("in Cowork", () => {
+    const COWORK = `${HOME}/Library/Application Support/Claude/local-agent-mode-sessions`;
+    const SESSION = `${COWORK}/account/organisation/local_1`;
+    const TYPED = [
+      ["2026-04-15T08:00:00.000Z", "Trie les photos de ce dossier par espèce d'oiseau."],
+      ["2026-04-15T08:05:00.000Z", "Ajoute les noms latins de cette liste."],
+    ];
+    beforeEach(async () => {
+      await fs.mkdir(`${SESSION}/.claude/projects/-sessions-curie/s1/subagents`);
+      await fs.writeTextFile(`${SESSION}.json`, JSON.stringify({ sessionId: "local_1", cwd: "/sessions/brave-quiet-curie", userSelectedFolders: ["/Users/me/Photos/Oiseaux", "/Users/me/Notes"] }));
+      await fs.writeTextFile(`${SESSION}/.claude/projects/-sessions-curie/s1.jsonl`, fixture("cowork-session.jsonl"));
+      await fs.writeTextFile(`${SESSION}/.claude/projects/-sessions-curie/s1/subagents/agent-1.jsonl`, fixture("cowork-session.jsonl"));
+      await fs.writeTextFile(`${SESSION}/audit.jsonl`, fixture("cowork-session.jsonl"));
+      await fs.mkdir(`${COWORK}/skills-plugin/a/b`);
+    });
+
+    it("reads what was typed, in the folder the user chose, next to the Code sessions", async () => {
+      const { prompts, unreadable } = await claudeDesktop.read(fs, HOME);
+      expect(shown(prompts)).toEqual([...ALL, ...TYPED]);
+      expect(prompts.slice(ALL.length).map((p) => p.cwd)).toEqual(["/Users/me/Photos/Oiseaux", "/Users/me/Photos/Oiseaux"]);
+      expect(unreadable).toBe(0);
+    });
+
+    it("gives no folder, never that of the virtual machine, when none was chosen or nothing says which", async () => {
+      for (const about of ['{"userSelectedFolders":[]}', "{", null]) {
+        if (about === null) await fs.remove(`${SESSION}.json`);
+        else await fs.writeTextFile(`${SESSION}.json`, about);
+        const { prompts } = await claudeDesktop.read(fs, HOME);
+        expect(prompts.slice(ALL.length).map((p) => p.cwd)).toEqual([undefined, undefined]);
+      }
+    });
+
+    it("is enough by itself, and leaves the sessions that have not changed", async () => {
+      const alone = createMemoryFs(() => clock);
+      expect(await claudeDesktop.found(alone, HOME)).toBe(false);
+      await alone.mkdir(`${SESSION}/.claude/projects/-sessions-curie`);
+      await alone.writeTextFile(`${SESSION}/.claude/projects/-sessions-curie/s1.jsonl`, fixture("cowork-session.jsonl"));
+      expect(await claudeDesktop.found(alone, HOME)).toBe(true);
+      expect(await claudeDesktop.read(alone, HOME)).toMatchObject({ prompts: [{}, {}], unreadable: 0, notes: [] });
+      expect((await claudeDesktop.read(alone, HOME, { modifiedSince: 1000 })).prompts).toEqual([]);
+    });
+  });
+
   it("understands one line of a session at a time", () => {
     const line = (more: object) => JSON.stringify({ type: "user", uuid: "u1", timestamp: "2026-12-01T09:00:00Z", message: { role: "user", content: "Un prompt" }, ...more });
     expect(parseSessionLine(line({}))).toEqual({ at: Date.parse("2026-12-01T09:00:00Z"), typed: [{ id: "u1", date: Date.parse("2026-12-01T09:00:00Z"), text: "Un prompt" }] });
@@ -183,6 +226,8 @@ describe("what an import leaves out", () => {
 
   it("spots what looks like a key or a password, in French and in English", () => {
     const secrets = [
+      "Voici la clé : sk_V9_abc_0123456789abcdefghijklmnop",
+      "On m'a donné le mot de passe de la sauvegarde : tournesol42+",
       "Utilise la clé sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx pour l'appel",
       "export GITHUB_TOKEN=ghp_0123456789abcdefghijABCDEFGHIJ012345",
       "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk",
@@ -194,6 +239,8 @@ describe("what an import leaves out", () => {
     ];
     for (const text of secrets) expect(looksSecret(text), text).toBe(true);
     const plain = [
+      "Corrige la page du mot de passe oublié : https://app.facturo.example/reset2",
+      "Renomme la colonne sk_client_id_de_facturation dans la base",
       "Ajoute un champ mot de passe au formulaire, avec une confirmation.",
       "The token: string field should be optional in the type.",
       "Vérifie le fichier sk-learn.md et le dossier https://example.com/a:b",

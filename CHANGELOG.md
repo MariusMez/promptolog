@@ -10,12 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - "AI projects", under the name of a project: choose which projects of your AI tools (the folders Claude Code, Codex and Gemini CLI work in) send their prompts there, as many as you like, whatever they are called. The prompts of those projects that are waiting in the Inbox can move there at the same time, and Undo is offered. ([#14](https://github.com/MariusMez/promptolog/issues/14))
-- Import of the prompts typed in the desktop application of Claude, "Claude desktop" in Settings, Sources: those of its Code sessions, and those written in its projects and handed to a session on this computer. The sessions started in a terminal are left at their first lines. ([#7](https://github.com/MariusMez/promptolog/issues/7))
+- Import of the prompts typed in the desktop application of Claude, "Claude desktop" in Settings, Sources: those of its Code sessions, those of its Cowork sessions (on macOS, in the folder you gave to each), and those written in its projects and handed to a session on this computer. The sessions started in a terminal are left at their first lines. ([#7](https://github.com/MariusMez/promptolog/issues/7))
 
 ### Changed
 
 - The name of a project is only a label: its links to the projects of your AI tools are kept in its own folder, in `_links.json`, and follow it when it is renamed, even outside the app, merged, deleted or restored. The choices made with an earlier version are taken up at the first start.
 - In Settings, Sources, the project of each folder is chosen from a list.
+- The check that leaves keys and passwords out of an import knows two more shapes: keys that start with `sk_`, and a password given in a sentence ("the password of the server: …").
 
 ### Fixed
 

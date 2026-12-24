@@ -44,6 +44,7 @@ const INJECTED = new RegExp(
       "wake",
       "relay",
       "agent-message",
+      "scheduled-task",
     ].join("|") +
     ")[\\s>]",
 );
@@ -61,6 +62,7 @@ export const typedLength = (text: string) => text.replace(PLACEHOLDER, " ").repl
 const SECRETS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\bsk-[A-Za-z0-9_-]{20,}/, // OpenAI, Anthropic, and the services that took up the form
+  /\b[sr]k_(?=\w*\d)\w{20,}/, // Stripe, HeyGen, ElevenLabs
   /\bgh[pousr]_[A-Za-z0-9]{30,}/, // GitHub
   /\bgithub_pat_[A-Za-z0-9_]{30,}/,
   /\bglpat-[A-Za-z0-9_-]{20,}/, // GitLab
@@ -72,6 +74,8 @@ const SECRETS: RegExp[] = [
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/:@]+@/i, // user:password@host
   // "password = …", "api_key: …", "mot de passe : …", when what follows mixes letters and digits
   /\b(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|mot de passe|mdp)\b["']?\s*[:=]\s*["']?(?=[^\s"']*\d)(?=[^\s"']*[A-Za-z])[^\s"']{8,}/i,
+  // "the password of the server: …", in a sentence: up to four words in between, and not an address or a path
+  /\b(?:password|mot de passe|mdp)(?:\s+[^\s:=]+){1,4}\s*[:=]\s*["']?(?!https?:|[~./])(?=[^\s"']*\d)(?=[^\s"']*[A-Za-z])[^\s"']{8,}/i,
 ];
 
 export const looksSecret = (text: string) => SECRETS.some((shape) => shape.test(text));

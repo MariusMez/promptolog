@@ -25,7 +25,19 @@
  * The conversation of the project itself is not on this computer: a message that was handed to no session is not here.
  * Sub-agents have files of their own in a folder named like the session, which is not read.
  *
- * Checked against the sessions of Claude Code 2.1.121 to 2.1.355, December 2026.
+ * Cowork, in the same application, gives each session a home folder of its own, with the same files in it. On macOS:
+ *
+ *   ~/Library/Application Support/Claude/local-agent-mode-sessions/<account>/<organisation>/
+ *     local_<id>.json                                  what the application knows of the session
+ *     local_<id>/.claude/projects/<folder>/<id>.jsonl  the session
+ *
+ * Its lines have `"entrypoint": "local-agent"`, or none before the spring of 2026. Their `cwd` is a folder of the
+ * virtual machine it runs in (`/sessions/…`): the one the user chose, that of the project for a session of a project
+ * of Cowork, is the first of `userSelectedFolders` in `local_<id>.json`, and nothing else is taken from that file.
+ * Files joined to a message are listed before it, in `<uploaded_files>`; a task that starts by itself is in `<scheduled-task>`.
+ *
+ * Checked against the sessions of Claude Code 2.1.121 to 2.1.355 and those of Cowork from January to October 2026,
+ * in December 2026.
  */
 import { joinPath, type FsAdapter } from "../fs/types";
 import { isObject, linesOf, parseLine, there, tidy, type Json } from "./lines";
@@ -33,6 +45,9 @@ import { FormatError, type SourcePrompt, type SourceReader } from "./types";
 
 const SESSIONS = ".claude/projects";
 const DESKTOP = "claude-desktop";
+const COWORK = "Library/Application Support/Claude/local-agent-mode-sessions";
+/** What the lines of the application say they come from: its Code sessions, and Cowork. */
+const OF_THE_APPLICATION: unknown[] = [DESKTOP, "local-agent"];
 
 /** How many lines of a session are looked at to learn where it was started from: it is said within the first ten. */
 const HEAD = 40;
@@ -98,7 +113,7 @@ export function parseSessionLine(line: string): { at: number; typed: Typed[] } |
   if (!line.includes('"type":"user"') && !line.includes('"type":"queued_command"')) return null;
   if (line.includes('"toolUseResult":')) return null;
   const raw = parseLine(line);
-  if (!raw || raw.isSidechain === true || (raw.entrypoint !== undefined && raw.entrypoint !== DESKTOP)) return null;
+  if (!raw || raw.isSidechain === true || (raw.entrypoint !== undefined && !OF_THE_APPLICATION.includes(raw.entrypoint))) return null;
 
   let said: Json;
   let content: unknown;
@@ -120,8 +135,9 @@ export function parseSessionLine(line: string): { at: number; typed: Typed[] } |
     said.isMeta !== true &&
     said.isCompactSummary !== true &&
     (!isObject(said.origin) || said.origin.kind === "human") &&
-    !text.startsWith("[Request interrupted by user");
-  return { at, typed: byHand ? [{ text, date: at, id: raw.uuid }] : [] };
+    !text.startsWith("[Request interrupted by user") &&
+    !text.startsWith("<scheduled-task");
+  return { at, typed: byHand ? [{ text: text.replace(/^\s*<uploaded_files>[\s\S]*?<\/uploaded_files>/, ""), date: at, id: raw.uuid }] : [] };
 }
 
 /** Where a session was started from, and the folder it works in; `entrypoint` is absent when its first lines do not say. */
@@ -138,7 +154,7 @@ async function headOf(fs: FsAdapter, path: string): Promise<{ entrypoint?: strin
   return { cwd, lines };
 }
 
-/** Every session file, by folder. */
+/** The session files of a `.claude/projects`, folder by folder. */
 async function sessionFiles(fs: FsAdapter, dir: string): Promise<string[]> {
   const files: string[] = [];
   for (const folder of await fs.readDir(dir)) {
@@ -150,12 +166,36 @@ async function sessionFiles(fs: FsAdapter, dir: string): Promise<string[]> {
   return files.sort();
 }
 
+/** The session files of Cowork, each with the file that describes its session. */
+async function coworkFiles(fs: FsAdapter, dir: string): Promise<{ path: string; about: string }[]> {
+  const files: { path: string; about: string }[] = [];
+  const inside = async (path: string) => (await fs.readDir(path).catch(() => [])).filter((entry) => entry.isDirectory);
+  for (const account of await inside(dir)) {
+    for (const organisation of await inside(joinPath(dir, account.name))) {
+      const sessions = joinPath(dir, account.name, organisation.name);
+      for (const { name } of await inside(sessions)) {
+        if (!name.startsWith("local_")) continue;
+        const paths = await sessionFiles(fs, joinPath(sessions, name, SESSIONS)).catch(() => []);
+        files.push(...paths.map((path) => ({ path, about: joinPath(sessions, `${name}.json`) })));
+      }
+    }
+  }
+  return files;
+}
+
+/** The folder the user gave to a session of Cowork, if any. */
+async function chosenFolder(fs: FsAdapter, about: string): Promise<string | undefined> {
+  const folders = parseLine(await fs.readTextFile(about).catch(() => ""))?.userSelectedFolders;
+  const first: unknown = Array.isArray(folders) ? folders[0] : undefined;
+  return typeof first === "string" && first !== "" ? first : undefined;
+}
+
 export const claudeDesktop: SourceReader = {
   id: "claude-desktop",
   label: "Claude desktop",
-  reads: "~/.claude/projects",
+  reads: `~/${SESSIONS} and the sessions of Cowork`,
 
-  found: (fs, home) => there(fs, joinPath(home, SESSIONS)),
+  found: async (fs, home) => (await there(fs, joinPath(home, SESSIONS))) || there(fs, joinPath(home, COWORK)),
 
   async read(fs, home, options = {}) {
     const { since, modifiedSince } = options;
@@ -167,15 +207,24 @@ export const claudeDesktop: SourceReader = {
     let silent = 0;
     let projects = false;
 
-    const files = await sessionFiles(fs, joinPath(home, SESSIONS));
-    for (const path of files) {
+    const code = joinPath(home, SESSIONS);
+    const files: { path: string; about?: string }[] = [
+      ...((await there(fs, code)) ? await sessionFiles(fs, code) : []).map((path) => ({ path })),
+      ...(await coworkFiles(fs, joinPath(home, COWORK))),
+    ];
+    for (const { path, about } of files) {
       try {
         const info = await fs.stat(path);
         if (modifiedSince !== undefined && info.mtime !== null && info.mtime <= modifiedSince) continue;
-        const head = await headOf(fs, path);
-        // A session that has just started may not say yet: the next import will know.
-        if (head.entrypoint === undefined && head.lines >= HEAD) silent++;
-        if (head.entrypoint !== DESKTOP) continue;
+        let cwd: string | undefined;
+        if (about) cwd = await chosenFolder(fs, about);
+        else {
+          const head = await headOf(fs, path);
+          // A session that has just started may not say yet: the next import will know.
+          if (head.entrypoint === undefined && head.lines >= HEAD) silent++;
+          if (head.entrypoint !== DESKTOP) continue;
+          cwd = head.cwd;
+        }
         sessions++;
 
         let known = false;
@@ -190,7 +239,7 @@ export const claudeDesktop: SourceReader = {
             // By the date it reached the session: a project can hand a message over days after it was sent.
             if (text === "" || seen.has(sourceId) || (since !== undefined && found.at <= since)) continue;
             seen.add(sourceId);
-            prompts.push({ text, date, cwd: head.cwd, sourceId });
+            prompts.push({ text, date, cwd, sourceId });
           }
         }
         if (known) understood++;
